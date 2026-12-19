@@ -6,7 +6,9 @@ export const usersApi = {
   create:      (data: Partial<User> & { password: string; role_id?: string; send_invitation?: boolean }) =>
                                                                     apiClient.post<ApiResponse<User>>('/users', data),
   get:         (id: string)                                      => apiClient.get<ApiResponse<User>>(`/users/${id}`),
-  update:      (id: string, data: Partial<User>)                 => apiClient.put<ApiResponse<User>>(`/users/${id}`, data),
+  /** `role_id` / `branch_id` set the user's role in the current business (null removes it). */
+  update:      (id: string, data: Partial<Omit<User, 'roles'>> & { role_id?: string | null; branch_id?: string | null }) =>
+                                                                    apiClient.put<ApiResponse<User>>(`/users/${id}`, data),
   destroy:     (id: string)                                      => apiClient.delete<ApiResponse>(`/users/${id}`),
   assignRole:  (id: string, roleId: string, branchId?: string)   => apiClient.post<ApiResponse>(`/users/${id}/roles`, { role_id: roleId, branch_id: branchId }),
   revokeRole:  (id: string, roleId: string)                      => apiClient.delete<ApiResponse>(`/users/${id}/roles`, { data: { role_id: roleId } }),

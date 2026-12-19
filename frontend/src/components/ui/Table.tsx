@@ -1,7 +1,8 @@
-import { type ReactNode } from 'react'
+import { type KeyboardEvent, type ReactNode } from 'react'
 import { clsx } from 'clsx'
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import { Spinner } from './Spinner'
+import { ErrorState } from './ErrorState'
 
 // --- Column definition -------------------------------------------------
 export interface Column<T> {
@@ -18,11 +19,16 @@ interface TableProps<T> {
   data:         T[]
   keyExtractor: (row: T) => string | number
   loading?:     boolean
+  /** When set, an error row (with optional retry) replaces the empty message. */
+  error?:       unknown
+  onRetry?:     () => void
   emptyMessage?: string
   sortKey?:     string
   sortDir?:     'asc' | 'desc'
   onSort?:      (key: string) => void
   onRowClick?:  (row: T) => void
+  /** Accessible description of what activating a row does, e.g. "Open order". */
+  rowLabel?:    (row: T) => string
   className?:   string
 }
 
@@ -31,44 +37,56 @@ export function Table<T>({
   data,
   keyExtractor,
   loading,
+  error,
+  onRetry,
   emptyMessage = 'No data found.',
   sortKey,
   sortDir,
   onSort,
   onRowClick,
+  rowLabel,
   className,
 }: TableProps<T>) {
+  const onRowKey = (row: T) => (e: KeyboardEvent<HTMLTableRowElement>) => {
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRowClick?.(row) }
+  }
+
   return (
     <div className={clsx('overflow-hidden rounded-xl border border-gray-200', className)}>
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  scope="col"
-                  className={clsx(
-                    'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500',
-                    col.align === 'center' && 'text-center',
-                    col.align === 'right'  && 'text-right',
-                    !col.align             && 'text-left',
-                    col.sortable && onSort  && 'cursor-pointer select-none hover:text-gray-700',
-                    col.className
-                  )}
-                  onClick={() => col.sortable && onSort?.(col.key)}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {col.header}
-                    {col.sortable && onSort && (
-                      <span className="flex flex-col">
-                        <ChevronUp   className={clsx('h-3 w-3', sortKey === col.key && sortDir === 'asc'  ? 'text-primary-600' : 'text-gray-300')} />
-                        <ChevronDown className={clsx('h-3 w-3 -mt-1', sortKey === col.key && sortDir === 'desc' ? 'text-primary-600' : 'text-gray-300')} />
-                      </span>
+              {columns.map((col) => {
+                const sortable = col.sortable && onSort
+                const active = sortKey === col.key
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
+                    aria-sort={sortable ? (active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
+                    className={clsx(
+                      'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500',
+                      col.align === 'center' && 'text-center',
+                      col.align === 'right'  && 'text-right',
+                      !col.align             && 'text-left',
+                      col.className
                     )}
-                  </span>
-                </th>
-              ))}
+                  >
+                    {sortable ? (
+                      <button type="button" onClick={() => onSort(col.key)}
+                              className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded">
+                        {col.header}
+                        <span className="flex flex-col" aria-hidden="true">
+                          <ChevronUp   className={clsx('h-3 w-3', active && sortDir === 'asc'  ? 'text-primary-600' : 'text-gray-300')} />
+                          <ChevronDown className={clsx('h-3 w-3 -mt-1', active && sortDir === 'desc' ? 'text-primary-600' : 'text-gray-300')} />
+                        </span>
+                      </button>
+                    ) : col.header ? col.header : <span className="sr-only">Actions</span>}
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 bg-white">
@@ -76,6 +94,12 @@ export function Table<T>({
               <tr>
                 <td colSpan={columns.length} className="py-12 text-center">
                   <Spinner size="md" className="mx-auto" />
+                </td>
+              </tr>
+            ) : error ? (
+              <tr>
+                <td colSpan={columns.length} className="p-4">
+                  <ErrorState error={error} onRetry={onRetry} compact />
                 </td>
               </tr>
             ) : data.length === 0 ? (
@@ -88,10 +112,13 @@ export function Table<T>({
               data.map((row) => (
                 <tr
                   key={keyExtractor(row)}
-                  onClick={() => onRowClick?.(row)}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onKeyDown={onRowClick ? onRowKey(row) : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
                   className={clsx(
                     'transition-colors',
-                    onRowClick && 'cursor-pointer hover:bg-gray-50'
+                    onRowClick && 'cursor-pointer hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500'
                   )}
                 >
                   {columns.map((col) => (
@@ -146,13 +173,14 @@ export function Pagination({ page, total, perPage, onChange }: PaginationProps) 
   }
 
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 bg-white">
+    <nav aria-label="Pagination" className="flex items-center justify-between px-4 py-3 border-t border-gray-200 bg-white">
       <p className="text-sm text-gray-500">
         Showing <span className="font-medium">{from}</span>–<span className="font-medium">{to}</span> of{' '}
         <span className="font-medium">{total}</span>
       </p>
       <div className="flex items-center gap-1">
         <button
+          type="button"
           onClick={() => onChange(page - 1)}
           disabled={page === 1}
           className="rounded-lg px-2.5 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -161,11 +189,14 @@ export function Pagination({ page, total, perPage, onChange }: PaginationProps) 
         </button>
         {pages.map((p, i) =>
           p === '...' ? (
-            <span key={`ellipsis-${i}`} className="px-2 text-gray-400 text-sm">…</span>
+            <span key={`ellipsis-${i}`} className="px-2 text-gray-400 text-sm" aria-hidden="true">…</span>
           ) : (
             <button
+              type="button"
               key={p}
               onClick={() => onChange(p)}
+              aria-label={`Page ${p}`}
+              aria-current={p === page ? 'page' : undefined}
               className={clsx(
                 'h-8 w-8 rounded-lg text-sm font-medium',
                 p === page
@@ -178,6 +209,7 @@ export function Pagination({ page, total, perPage, onChange }: PaginationProps) 
           )
         )}
         <button
+          type="button"
           onClick={() => onChange(page + 1)}
           disabled={page === totalPages}
           className="rounded-lg px-2.5 py-1.5 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -185,6 +217,6 @@ export function Pagination({ page, total, perPage, onChange }: PaginationProps) 
           Next
         </button>
       </div>
-    </div>
+    </nav>
   )
 }

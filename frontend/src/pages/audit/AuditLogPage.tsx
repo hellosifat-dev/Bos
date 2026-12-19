@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { Input }      from '@/components/ui/Input'
 import { Select }     from '@/components/ui/Select'
 import { Badge }      from '@/components/ui/Badge'
-import { Alert }      from '@/components/ui/Alert'
 import { Table, Pagination } from '@/components/ui/Table'
 import type { Column }      from '@/components/ui/Table'
 import { apiClient }        from '@/api/client'
 import type { AuditLog }    from '@/types'
 import { format }           from 'date-fns'
+import type { PaginatedResponse } from '@/types'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 
 const actionOptions = [
   { value: '',        label: 'All Actions' },
@@ -32,12 +33,14 @@ export function AuditLogPage() {
   const [page,   setPage]   = useState(1)
   const [search, setSearch] = useState('')
   const [action, setAction] = useState('')
+  const term = useDebouncedValue(search.trim(), 300)
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['audit-logs', { page, search, action }],
-    queryFn:  () => apiClient.get('/audit-logs', {
-      params: { page, per_page: 20, search: search || undefined, action: action || undefined },
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['audit-logs', { page, search: term, action }],
+    queryFn:  () => apiClient.get<PaginatedResponse<AuditLog>>('/audit-logs', {
+      params: { page, per_page: 20, search: term || undefined, action: action || undefined },
     }).then((r) => r.data),
+    placeholderData: keepPreviousData,
   })
 
   const logs: AuditLog[] = data?.data ?? []
@@ -101,20 +104,20 @@ export function AuditLogPage() {
         <p className="mt-0.5 text-sm text-gray-500">Track all actions performed in your business</p>
       </div>
 
-      {error && <Alert variant="error">Failed to load audit logs.</Alert>}
-
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex-1 min-w-[200px] max-w-sm">
           <Input
             placeholder="Search by module, user…"
             leftIcon={<Search className="h-4 w-4" />}
+            aria-label="Search audit logs"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
           />
         </div>
         <div className="w-40">
           <Select
+            aria-label="Action"
             options={actionOptions}
             value={action}
             onChange={(e) => { setAction(e.target.value); setPage(1) }}
@@ -127,6 +130,8 @@ export function AuditLogPage() {
         data={logs}
         keyExtractor={(l) => l.id}
         loading={isLoading}
+        error={error}
+        onRetry={() => refetch()}
         emptyMessage="No audit log entries found."
       />
 

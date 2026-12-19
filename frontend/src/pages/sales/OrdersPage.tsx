@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -11,6 +11,7 @@ import { Select } from '@/components/ui/Select'
 import { Table, Pagination, type Column } from '@/components/ui/Table'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDateTime, money } from '@/utils/format'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { OrderStatusBadge, PaymentStatusBadge } from './salesUi'
 
 export function OrdersPage() {
@@ -21,11 +22,13 @@ export function OrdersPage() {
   const [status, setStatus] = useState('')
   const [payment, setPayment] = useState('')
   const [channel, setChannel] = useState('')
+  const term = useDebouncedValue(search.trim(), 300)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['orders', page, search, status, payment, channel],
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['orders', page, term, status, payment, channel],
+    placeholderData: keepPreviousData,
     queryFn: () => apiClient.get('/orders', {
-      params: { page, search: search || undefined, status: status || undefined, payment_status: payment || undefined, channel: channel || undefined },
+      params: { page, search: term || undefined, status: status || undefined, payment_status: payment || undefined, channel: channel || undefined },
     }).then((r) => r.data as { data: Order[]; meta: { total: number; per_page: number } }),
   })
 
@@ -52,16 +55,17 @@ export function OrdersPage() {
       </div>
       <Card padding="none">
         <div className="grid grid-cols-1 gap-3 border-b border-gray-100 p-4 sm:grid-cols-4">
-          <Input placeholder="Order number…" value={search} onChange={reset(setSearch)} />
-          <Select value={status} onChange={reset(setStatus)} placeholder="All statuses"
+          <Input placeholder="Order number…" aria-label="Search by order number" value={search} onChange={reset(setSearch)} />
+          <Select aria-label="Status" value={status} onChange={reset(setStatus)} placeholder="All statuses"
                   options={['draft', 'completed', 'cancelled', 'returned'].map((v) => ({ value: v, label: v }))} />
-          <Select value={payment} onChange={reset(setPayment)} placeholder="All payments"
+          <Select aria-label="Payment status" value={payment} onChange={reset(setPayment)} placeholder="All payments"
                   options={['unpaid', 'partial', 'paid', 'refunded'].map((v) => ({ value: v, label: v }))} />
-          <Select value={channel} onChange={reset(setChannel)} placeholder="All channels"
+          <Select aria-label="Channel" value={channel} onChange={reset(setChannel)} placeholder="All channels"
                   options={[{ value: 'pos', label: 'POS' }, { value: 'manual', label: 'Manual' }]} />
         </div>
         <Table columns={columns} data={data?.data ?? []} keyExtractor={(o) => o.id} loading={isLoading}
-               onRowClick={(o) => navigate(`/app/orders/${o.id}`)} emptyMessage="No orders yet." />
+               error={error} onRetry={() => refetch()}
+               onRowClick={(o) => navigate(`/app/orders/${o.id}`)} rowLabel={(o) => `Open order ${o.number}`} emptyMessage="No orders yet." />
         {data?.meta && data.meta.total > data.meta.per_page && (
           <div className="border-t p-4"><Pagination page={page} total={data.meta.total} perPage={data.meta.per_page} onChange={setPage} /></div>
         )}

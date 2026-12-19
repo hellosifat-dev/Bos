@@ -1,4 +1,4 @@
-import { forwardRef, type SelectHTMLAttributes } from 'react'
+import { forwardRef, useId, type SelectHTMLAttributes } from 'react'
 import { clsx } from 'clsx'
 import { ChevronDown } from 'lucide-react'
 
@@ -14,13 +14,17 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
   ({ label, error, hint, options, placeholder, className, id, ...props }, ref) => {
-    const selectId = id || label?.toLowerCase().replace(/\s+/g, '_')
+    const autoId   = useId()
+    const selectId = id || autoId
+    const errorId  = `${selectId}-error`
+    const hintId   = `${selectId}-hint`
+    const describedBy = [props['aria-describedby'], error ? errorId : hint ? hintId : undefined].filter(Boolean).join(' ') || undefined
     return (
       <div className="w-full">
         {label && (
           <label htmlFor={selectId} className="block text-sm font-medium text-gray-700 mb-1">
             {label}
-            {props.required && <span className="text-red-500 ml-1">*</span>}
+            {props.required && <span className="text-red-500 ml-1" aria-hidden="true">*</span>}
           </label>
         )}
         <div className="relative">
@@ -37,6 +41,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
               className
             )}
             {...props}
+            aria-invalid={error ? true : props['aria-invalid']}
+            aria-describedby={describedBy}
           >
             {placeholder && <option value="">{placeholder}</option>}
             {options.map((opt) => (
@@ -45,10 +51,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
         </div>
-        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-        {hint && !error && <p className="mt-1 text-xs text-gray-500">{hint}</p>}
+        {error && <p id={errorId} className="mt-1 text-xs text-red-600">{error}</p>}
+        {hint && !error && <p id={hintId} className="mt-1 text-xs text-gray-500">{hint}</p>}
       </div>
     )
   }

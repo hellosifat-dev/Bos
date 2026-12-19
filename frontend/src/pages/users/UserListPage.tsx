@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Search, UserCircle2, Pencil, Trash2, Shield } from 'lucide-react'
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Plus, Search, UserCircle2, Pencil, Trash2 } from 'lucide-react'
 import { Button }     from '@/components/ui/Button'
 import { Input }      from '@/components/ui/Input'
 import { Badge }      from '@/components/ui/Badge'
 import { Modal }      from '@/components/ui/Modal'
-import { Alert }      from '@/components/ui/Alert'
 import { Table, Pagination } from '@/components/ui/Table'
 import type { Column }   from '@/components/ui/Table'
 import { usersApi }      from '@/api/users'
 import type { User }     from '@/types'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '@/utils/format'
+import { usePermission } from '@/hooks/usePermission'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 
 export function UserListPage() {
   const navigate = useNavigate()
@@ -20,10 +21,14 @@ export function UserListPage() {
   const [search, setSearch]       = useState('')
   const [page, setPage]           = useState(1)
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
+  const { can } = usePermission()
+  const canCreate = can('users.create'), canEdit = can('users.edit'), canDelete = can('users.delete')
+  const term = useDebouncedValue(search.trim(), 300)
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['users', { page, search }],
-    queryFn:  () => usersApi.list({ page, per_page: 15, search: search || undefined }).then((r) => r.data),
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['users', { page, search: term }],
+    queryFn:  () => usersApi.list({ page, per_page: 15, search: term || undefined }).then((r) => r.data),
+    placeholderData: keepPreviousData,
   })
 
   const deleteMutation = useMutation({
@@ -68,33 +73,33 @@ export function UserListPage() {
         </Badge>
       ),
     },
-    {
+    ...(canEdit || canDelete ? [{
       key:    'actions',
       header: '',
-      align:  'right',
-      cell:   (u) => (
+      align:  'right' as const,
+      cell:   (u: User) => (
         <div className="flex items-center justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Shield className="h-3.5 w-3.5" />}
-            onClick={(e) => { e.stopPropagation(); navigate(`/app/users/${u.id}/roles`) }}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Pencil className="h-3.5 w-3.5" />}
-            onClick={(e) => { e.stopPropagation(); navigate(`/app/users/${u.id}/edit`) }}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
-            onClick={(e) => { e.stopPropagation(); setDeleteTarget(u) }}
-          />
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Edit ${u.name}`}
+              icon={<Pencil className="h-3.5 w-3.5" />}
+              onClick={(e) => { e.stopPropagation(); navigate(`/app/users/${u.id}/edit`) }}
+            />
+          )}
+          {canDelete && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Remove ${u.name}`}
+              icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />}
+              onClick={(e) => { e.stopPropagation(); setDeleteTarget(u) }}
+            />
+          )}
         </div>
       ),
-    },
+    }] : []),
   ]
 
   return (
@@ -104,12 +109,12 @@ export function UserListPage() {
           <h1 className="text-2xl font-bold text-gray-900">Users</h1>
           <p className="mt-0.5 text-sm text-gray-500">Manage team members and their access</p>
         </div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/users/new')}>
-          Invite User
-        </Button>
+        {canCreate && (
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/users/new')}>
+            Invite User
+          </Button>
+        )}
       </div>
-
-      {error && <Alert variant="error">Failed to load users.</Alert>}
 
       <div className="flex items-center gap-3">
         <div className="flex-1 max-w-sm">
@@ -118,18 +123,21 @@ export function UserListPage() {
             leftIcon={<Search className="h-4 w-4" />}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+            aria-label="Search users"
           />
         </div>
       </div>
 
-      {data?.data?.length === 0 && !isLoading ? (
+      {data?.data?.length === 0 && !isLoading && !error && !term ? (
         <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 py-20 text-center">
           <UserCircle2 className="h-12 w-12 text-gray-300 mb-4" />
           <h3 className="text-lg font-semibold text-gray-700">No users found</h3>
           <p className="mt-1 text-sm text-gray-400 mb-6">Invite your first team member.</p>
-          <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/users/new')}>
-            Invite User
-          </Button>
+          {canCreate && (
+            <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/users/new')}>
+              Invite User
+            </Button>
+          )}
         </div>
       ) : (
         <>
@@ -138,8 +146,11 @@ export function UserListPage() {
             data={data?.data ?? []}
             keyExtractor={(u) => u.id}
             loading={isLoading}
+            error={error}
+            onRetry={() => refetch()}
             emptyMessage="No users match your search."
-            onRowClick={(u) => navigate(`/app/users/${u.id}`)}
+            onRowClick={canEdit ? (u) => navigate(`/app/users/${u.id}/edit`) : undefined}
+            rowLabel={(u) => `Edit ${u.name}`}
           />
           {data && (
             <Pagination

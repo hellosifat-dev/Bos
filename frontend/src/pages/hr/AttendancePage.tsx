@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Table, type Column } from '@/components/ui/Table'
+import { Tabs } from '@/components/ui/Tabs'
 import { usePermission } from '@/hooks/usePermission'
 import { getErrorMessage } from '@/utils/format'
 
@@ -24,16 +25,20 @@ export function AttendancePage() {
   const [tab, setTab] = useState<'sheet' | 'summary'>('sheet')
   const [date, setDate] = useState(today())
   const [month, setMonth] = useState(today().slice(0, 7))
-  const [rows, setRows] = useState<SheetRow[]>([])
+  // Editable copy of the sheet, tagged with the date it belongs to so a stale sheet is never saved under another date.
+  const [sheet, setSheet] = useState<{ date: string; rows: SheetRow[] }>({ date: '', rows: [] })
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['attendance', date],
     queryFn: () => apiClient.get('/attendance', { params: { date } }).then((r) => r.data.data as SheetRow[]),
     enabled: tab === 'sheet',
   })
-  useEffect(() => { if (data) setRows(data) }, [data])
+  useEffect(() => { if (data) setSheet({ date, rows: data }) }, [data, date])
+  const ready = sheet.date === date && !isFetching
+  const rows = sheet.date === date ? sheet.rows : []
+  const setRows = (fn: (rs: SheetRow[]) => SheetRow[]) => setSheet((s) => ({ ...s, rows: fn(s.rows) }))
 
-  const { data: summary, isLoading: sLoading } = useQuery({
+  const { data: summary, isLoading: sLoading, error: sError, refetch: sRefetch } = useQuery({
     queryKey: ['attendance-summary', month],
     queryFn: () => apiClient.get('/attendance/summary', { params: { month } }).then((r) => r.data.data as SummaryRow[]),
     enabled: tab === 'summary',
@@ -41,15 +46,19 @@ export function AttendancePage() {
 
   const save = useMutation({
     mutationFn: () => apiClient.post('/attendance', {
-      date,
-      records: rows.map((r) => ({ employee_id: r.employee_id, status: r.status || null, check_in: r.check_in || null, check_out: r.check_out || null, note: r.note || null })),
+      date: sheet.date,
+      records: sheet.rows.map((r) => ({ employee_id: r.employee_id, status: r.status || null, check_in: r.check_in || null, check_out: r.check_out || null, note: r.note || null })),
     }),
-    onSuccess: () => { toast.success('Attendance saved.'); qc.invalidateQueries({ queryKey: ['attendance'] }) },
+    onSuccess: () => {
+      toast.success('Attendance saved.')
+      qc.invalidateQueries({ queryKey: ['attendance'] })
+      qc.invalidateQueries({ queryKey: ['attendance-summary'] })
+    },
     onError: (e: unknown) => toast.error(getErrorMessage(e)),
   })
 
   const set = (id: number, patch: Partial<SheetRow>) => setRows((rs) => rs.map((r) => (r.employee_id === id ? { ...r, ...patch } : r)))
-  const editable = can('create', 'attendance')
+  const editable = can('create', 'attendance') && ready
 
   const sheetColumns: Column<SheetRow>[] = [
     { key: 'name', header: 'Employee', cell: (r) => <div><p className="font-medium">{r.name}</p><p className="text-xs text-gray-500">{r.employee_code} · {r.department ?? '—'}</p></div> },
@@ -72,35 +81,32 @@ export function AttendancePage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Attendance</h1>
-      <div className="flex gap-2 border-b border-gray-200">
-        {(['sheet', 'summary'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)}
-                  className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === t ? 'border-primary-600 text-primary-700' : 'border-transparent text-gray-500'}`}>
-            {t === 'sheet' ? 'Daily sheet' : 'Monthly summary'}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Attendance views" idPrefix="attendance" value={tab} onChange={setTab}
+            tabs={[['sheet', 'Daily sheet'], ['summary', 'Monthly summary']] as const} />
+      <div id="attendance-panel" role="tabpanel" aria-labelledby={`attendance-tab-${tab}`}>
       <Card padding="none">
         {tab === 'sheet' ? (
           <>
             <div className="flex flex-wrap items-end gap-3 border-b p-4">
               <div className="w-48"><Input label="Date" type="date" max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
-              {editable && (
+              {can('create', 'attendance') && (
                 <>
-                  <Button variant="secondary" onClick={() => setRows((rs) => rs.map((r) => (r.status ? r : { ...r, status: 'present' })))}>Mark unrecorded present</Button>
-                  <Button loading={save.isPending} onClick={() => save.mutate()} disabled={!rows.length}>Save attendance</Button>
+                  <Button variant="secondary" disabled={!ready} onClick={() => setRows((rs) => rs.map((r) => (r.status ? r : { ...r, status: 'present' })))}>Mark unrecorded present</Button>
+                  <Button loading={save.isPending} onClick={() => save.mutate()} disabled={!ready || !rows.length || save.isPending}>Save attendance</Button>
                 </>
               )}
             </div>
-            <Table columns={sheetColumns} data={rows} keyExtractor={(r) => r.employee_id} loading={isLoading} emptyMessage="No active employees." />
+            <Table columns={sheetColumns} data={rows} keyExtractor={(r) => r.employee_id}
+                   loading={isLoading || (sheet.date !== date && !error)} error={error} onRetry={() => refetch()} emptyMessage="No active employees." />
           </>
         ) : (
           <>
             <div className="border-b p-4"><div className="w-48"><Input label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></div></div>
-            <Table columns={summaryColumns} data={summary ?? []} keyExtractor={(r) => r.employee_id} loading={sLoading} emptyMessage="No employees." />
+            <Table columns={summaryColumns} data={summary ?? []} keyExtractor={(r) => r.employee_id} loading={sLoading} error={sError} onRetry={() => sRefetch()} emptyMessage="No employees." />
           </>
         )}
       </Card>
+      </div>
     </div>
   )
 }

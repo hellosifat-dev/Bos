@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, type KeyboardEvent, type ClipboardEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -7,13 +7,16 @@ import { Alert  } from '@/components/ui/Alert'
 import { authApi } from '@/api/auth'
 import { getErrorMessage } from '@/utils/format'
 import { useAuthStore } from '@/stores/authStore'
+import { redirectTarget } from '@/utils/redirect'
 
 const CODE_LENGTH = 6
 
 export function TwoFactorPage() {
   const navigate  = useNavigate()
+  const location  = useLocation()
 
   const setAuth = useAuthStore((s) => s.setAuth)
+  const pendingToken = useAuthStore((s) => s.pendingToken)
   const [digits, setDigits] = useState<string[]>(Array(CODE_LENGTH).fill(''))
   const inputRefs = useRef<Array<HTMLInputElement | null>>([])
   const [error, setError] = useState<string | null>(null)
@@ -25,13 +28,17 @@ export function TwoFactorPage() {
     onSuccess: (res) => {
       const d = res.data.data
       if (d?.user && d?.token) {
-        setAuth(d.user, d.token)
-        navigate('/app/dashboard', { replace: true })
+        setAuth(d.user, d.token) // also drops the limited challenge token
+        navigate(redirectTarget(location), { replace: true })
       } else {
         setError('Could not complete sign-in. Please log in again.')
       }
     },
-    onError: (err: unknown) => setError(getErrorMessage(err, 'Invalid code. Please try again.')),
+    onError: (err: unknown) => {
+      setError(getErrorMessage(err, 'Invalid code. Please try again.'))
+      setDigits(Array(CODE_LENGTH).fill(''))
+      setTimeout(() => inputRefs.current[0]?.focus(), 0)
+    },
   })
 
   const handleChange = (index: number, value: string) => {
@@ -61,6 +68,9 @@ export function TwoFactorPage() {
     else inputRefs.current[text.length]?.focus()
   }
 
+  // The challenge token comes from the login step; without it there is nothing to verify.
+  if (!pendingToken && !verify.isSuccess) return <Navigate to="/login" replace state={location.state} />
+
   return (
     <>
       <div className="mb-6 text-center">
@@ -75,7 +85,7 @@ export function TwoFactorPage() {
 
       {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
-      <div className="flex justify-center gap-2 mb-6">
+      <div className="flex justify-center gap-2 mb-6" role="group" aria-label="Authentication code">
         {digits.map((d, i) => (
           <input
             key={i}
@@ -87,6 +97,8 @@ export function TwoFactorPage() {
             onChange={(e) => handleChange(i, e.target.value)}
             onKeyDown={(e) => handleKey(i, e)}
             onPaste={i === 0 ? handlePaste : undefined}
+            aria-label={`Digit ${i + 1} of ${CODE_LENGTH}`}
+            autoComplete={i === 0 ? 'one-time-code' : 'off'}
             className="h-12 w-11 rounded-lg border border-gray-300 text-center text-lg font-semibold shadow-sm
                        focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500
                        disabled:bg-gray-50 disabled:opacity-60"
@@ -106,6 +118,9 @@ export function TwoFactorPage() {
       </Button>
 
       <p className="mt-4 text-center text-sm text-gray-500">
+        <Link to="/login" onClick={() => useAuthStore.getState().setPendingToken(null)} className="font-medium text-primary-600 hover:text-primary-700">Back to sign in</Link>
+      </p>
+      <p className="mt-2 text-center text-sm text-gray-500">
         Lost access to your authenticator?{' '}
         <a href="mailto:support@bos.app" className="text-primary-600 hover:text-primary-700 font-medium">
           Contact support

@@ -1,43 +1,49 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Minus, Plus, Printer, Search, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
-import { ordersApi, paymentMethods, posApi, type Order, type PosProduct } from '@/api/sales'
+import { ordersApi, paymentMethods, posApi, type Customer, type Order, type PosProduct } from '@/api/sales'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { Spinner } from '@/components/ui/Spinner'
+import { Alert } from '@/components/ui/Alert'
+import { ErrorState } from '@/components/ui/ErrorState'
+import { AsyncCombobox } from '@/components/ui/AsyncCombobox'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { getErrorMessage, money } from '@/utils/format'
 import { Invoice } from './OrderDetailPage'
 
 interface CartLine { product: PosProduct; quantity: number; discount: number }
+interface Receipt { order: Order | null; number?: string; change: number }
 
 export function PosPage() {
   const qc = useQueryClient()
   const searchRef = useRef<HTMLInputElement>(null)
+  const submitting = useRef(false)
   const [search, setSearch] = useState('')
-  const [term, setTerm] = useState('')
+  const term = useDebouncedValue(search.trim(), 250)
   const [category, setCategory] = useState('')
   const [warehouse, setWarehouse] = useState('')
-  const [customer, setCustomer] = useState('')
+  const [customer, setCustomer] = useState<Customer | null>(null)
   const [cart, setCart] = useState<CartLine[]>([])
   const [discount, setDiscount] = useState('')
   const [method, setMethod] = useState('cash')
   const [tendered, setTendered] = useState('')
-  const [receipt, setReceipt] = useState<{ order: Order; change: number } | null>(null)
+  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [loadingReceipt, setLoadingReceipt] = useState(false)
 
-  useEffect(() => { const t = setTimeout(() => setTerm(search), 250); return () => clearTimeout(t) }, [search])
-
+  // Categories and warehouses are short lists; customers use a searchable combobox instead.
   const list = <T,>(endpoint: string) => apiClient.get(endpoint, { params: { all: 1 } }).then((r) => r.data.data as T[])
   const { data: categories = [] } = useQuery({ queryKey: ['options', '/categories'], queryFn: () => list<{ id: number; name: string }>('/categories') })
   const { data: warehouses = [] } = useQuery({ queryKey: ['options', '/warehouses'], queryFn: () => list<{ id: number; name: string }>('/warehouses') })
-  const { data: customers = [] } = useQuery({ queryKey: ['options', '/customers'], queryFn: () => list<{ id: number; name: string }>('/customers') })
 
-  const { data: products = [], isLoading } = useQuery({
+  const { data: products = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['pos-products', term, category, warehouse],
     queryFn: () => posApi.products({ search: term || undefined, category_id: category || undefined, warehouse_id: warehouse || undefined }),
+    placeholderData: keepPreviousData,
   })
 
   const add = (p: PosProduct) => {
@@ -71,9 +77,11 @@ export function PosPage() {
   const paid = method === 'cash' ? Math.min(Number(tendered) || totals.total, totals.total) : totals.total
   const change = method === 'cash' && Number(tendered) > totals.total ? Number(tendered) - totals.total : 0
 
+  const resetSale = () => { setCart([]); setDiscount(''); setTendered(''); setCustomer(null) }
+
   const checkout = useMutation({
     mutationFn: () => posApi.checkout({
-      customer_id: customer ? Number(customer) : null,
+      customer_id: customer ? Number(customer.id) : null,
       warehouse_id: warehouse ? Number(warehouse) : null,
       discount: Number(discount) || 0,
       items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity, discount: l.discount })),
@@ -81,14 +89,31 @@ export function PosPage() {
       tendered: Number(tendered) || undefined,
     }),
     onSuccess: async (res) => {
-      const order = await ordersApi.get(res.data.id)
-      setReceipt({ order, change: res.change })
-      setCart([]); setDiscount(''); setTendered(''); setCustomer('')
+      // The sale is saved: clear the cart straight away so it can never be charged twice.
+      resetSale()
       qc.invalidateQueries({ queryKey: ['pos-products'] })
       qc.invalidateQueries({ queryKey: ['orders'] })
+      setReceipt({ order: null, number: res.data?.number, change: res.change })
+      setLoadingReceipt(true)
+      try {
+        const order = await ordersApi.get(res.data.id)
+        setReceipt({ order, number: order.number, change: res.change })
+      } catch {
+        // Fetching the receipt failed, not the sale.
+        toast.error('Sale saved, receipt unavailable.')
+      } finally {
+        setLoadingReceipt(false)
+      }
     },
     onError: (e: unknown) => toast.error(getErrorMessage(e, 'Checkout failed.')),
+    onSettled: () => { submitting.current = false },
   })
+
+  const charge = () => {
+    if (submitting.current || checkout.isPending || !cart.length) return
+    submitting.current = true
+    checkout.mutate()
+  }
 
   const onSearchKey = (e: React.KeyboardEvent) => {
     // Barcode scanners type the code then press Enter: add an exact match straight to the cart.
@@ -97,27 +122,33 @@ export function PosPage() {
     if (hit) { add(hit); setSearch('') }
   }
 
+  const closeReceipt = () => { setReceipt(null); searchRef.current?.focus() }
+
   return (
-    <div className="grid h-[calc(100vh-8rem)] grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
+    // Phones/tablets: products then cart, stacked. Desktop: side-by-side, filling the viewport.
+    <div className="flex flex-col gap-4 lg:grid lg:h-[calc(100vh-8rem)] lg:grid-cols-[1fr_380px]">
       <div className="flex min-h-0 flex-col rounded-xl border border-gray-200 bg-white">
         <div className="grid grid-cols-1 gap-2 border-b p-3 sm:grid-cols-3">
           <Input ref={searchRef} autoFocus leftIcon={<Search className="h-4 w-4" />} placeholder="Search or scan barcode…"
+                 aria-label="Search products or scan barcode"
                  value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={onSearchKey} />
-          <Select value={category} onChange={(e) => setCategory(e.target.value)} placeholder="All categories"
+          <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="All categories"
                   options={categories.map((c) => ({ value: String(c.id), label: c.name }))} />
-          <Select value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setCart([]) }} placeholder="Default warehouse"
+          <Select aria-label="Warehouse" value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setCart([]) }} placeholder="Default warehouse"
                   options={warehouses.map((w) => ({ value: String(w.id), label: w.name }))} />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {isLoading ? <div className="flex justify-center py-12"><Spinner /></div> : products.length === 0 ? (
+        <div className="max-h-[60vh] min-h-0 flex-1 overflow-y-auto p-3 lg:max-h-none">
+          {isLoading ? <div className="flex justify-center py-12"><Spinner /></div> : error && !products.length ? (
+            <ErrorState error={error} title="Could not load products." onRetry={() => refetch()} retrying={isFetching} compact />
+          ) : products.length === 0 ? (
             <p className="py-12 text-center text-sm text-gray-400">No products found.</p>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
               {products.map((p) => {
                 const out = p.track_stock && p.available <= 0
                 return (
-                  <button key={p.id} disabled={out} onClick={() => add(p)}
-                          className="flex flex-col rounded-lg border border-gray-200 p-3 text-left transition hover:border-primary-400 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="button" key={p.id} disabled={out} onClick={() => add(p)}
+                          className="flex flex-col rounded-lg border border-gray-200 p-3 text-left transition hover:border-primary-400 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50">
                     <span className="line-clamp-2 text-sm font-medium text-gray-900">{p.name}</span>
                     <span className="text-xs text-gray-400">{p.sku}</span>
                     <span className="mt-auto pt-2 text-sm font-semibold text-primary-700">{money(p.sell_price)}</span>
@@ -134,21 +165,29 @@ export function PosPage() {
 
       <div className="flex min-h-0 flex-col rounded-xl border border-gray-200 bg-white">
         <div className="border-b p-3">
-          <Select value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Walk-in customer"
-                  options={customers.map((c) => ({ value: String(c.id), label: c.name }))} />
+          <AsyncCombobox<Customer>
+            endpoint="/customers"
+            ariaLabel="Customer"
+            nullLabel="Walk-in customer"
+            placeholder="Search customers…"
+            value={customer}
+            onChange={setCustomer}
+            getLabel={(c) => c.name}
+            getDescription={(c) => c.phone || c.email}
+          />
         </div>
-        <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+        <div className="min-h-0 flex-1 divide-y overflow-y-auto" aria-label="Cart" role="region">
           {cart.length === 0 ? <p className="py-12 text-center text-sm text-gray-400">Cart is empty.</p> : cart.map((l) => (
             <div key={l.product.id} className="flex items-center gap-2 p-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{l.product.name}</p>
                 <p className="text-xs text-gray-500">{money(l.product.sell_price)} each</p>
               </div>
-              <Button variant="ghost" size="sm" aria-label="Decrease" onClick={() => setQty(l.product.id, l.quantity - 1)}><Minus className="h-3 w-3" /></Button>
-              <span className="w-8 text-center text-sm">{l.quantity}</span>
-              <Button variant="ghost" size="sm" aria-label="Increase" onClick={() => setQty(l.product.id, l.quantity + 1)}><Plus className="h-3 w-3" /></Button>
+              <Button variant="ghost" size="sm" aria-label={`Decrease ${l.product.name}`} onClick={() => setQty(l.product.id, l.quantity - 1)}><Minus className="h-3 w-3" /></Button>
+              <span className="w-8 text-center text-sm" aria-label={`Quantity ${l.quantity}`}>{l.quantity}</span>
+              <Button variant="ghost" size="sm" aria-label={`Increase ${l.product.name}`} onClick={() => setQty(l.product.id, l.quantity + 1)}><Plus className="h-3 w-3" /></Button>
               <span className="w-20 text-right text-sm font-medium">{money(l.quantity * Number(l.product.sell_price))}</span>
-              <Button variant="ghost" size="sm" aria-label="Remove" onClick={() => setQty(l.product.id, 0)}><Trash2 className="h-4 w-4 text-red-500" /></Button>
+              <Button variant="ghost" size="sm" aria-label={`Remove ${l.product.name}`} onClick={() => setQty(l.product.id, 0)}><Trash2 className="h-4 w-4 text-red-500" /></Button>
             </div>
           ))}
         </div>
@@ -168,21 +207,27 @@ export function PosPage() {
           {method === 'cash' && Number(tendered) > 0 && Number(tendered) < totals.total && (
             <p className="text-right text-amber-600">Partial payment — {money(totals.total - Number(tendered))} will be due.</p>
           )}
-          <Button className="w-full" size="lg" disabled={!cart.length} loading={checkout.isPending} onClick={() => checkout.mutate()}>
+          <Button className="w-full" size="lg" disabled={!cart.length || checkout.isPending} loading={checkout.isPending} onClick={charge}>
             Charge {money(totals.total)}
           </Button>
         </div>
       </div>
 
-      <Modal open={!!receipt} onClose={() => { setReceipt(null); searchRef.current?.focus() }} title="Sale complete" size="lg"
+      <Modal open={!!receipt} onClose={closeReceipt} title="Sale complete" size="lg"
              footer={<div className="flex justify-end gap-2 print:hidden">
-               <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>Print receipt</Button>
-               <Button onClick={() => { setReceipt(null); searchRef.current?.focus() }}>New sale</Button>
+               {receipt?.order && <Button variant="secondary" icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>Print receipt</Button>}
+               <Button onClick={closeReceipt}>New sale</Button>
              </div>}>
         {receipt && (
           <div className="space-y-4">
             {receipt.change > 0 && <p className="rounded-lg bg-green-50 p-3 text-center text-lg font-semibold text-green-700">Change due: {money(receipt.change)}</p>}
-            <Invoice order={receipt.order} />
+            {receipt.order ? <Invoice order={receipt.order} /> : loadingReceipt ? (
+              <div className="flex justify-center py-8"><Spinner /></div>
+            ) : (
+              <Alert variant="warning">
+                Sale saved{receipt.number ? ` as ${receipt.number}` : ''}, receipt unavailable. You can print it later from Orders.
+              </Alert>
+            )}
           </div>
         )}
       </Modal>

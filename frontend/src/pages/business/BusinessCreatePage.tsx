@@ -11,10 +11,11 @@ import { Select }  from '@/components/ui/Select'
 import { Alert }   from '@/components/ui/Alert'
 import { businessApi } from '@/api/business'
 import type { BusinessType } from '@/types'
-import { useAuthStore } from '@/stores/authStore'
 import { clsx }    from 'clsx'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '@/utils/format'
+import { switchBusinessContext } from '@/lib/session'
+import { businessTypeOptions, countryOptions, currencyOptions, timezoneOptions } from './options'
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 const schema = z.object({
@@ -41,51 +42,10 @@ const STEPS = [
   { id: 4, title: 'Localisation',  description: 'Currency and timezone' },
 ]
 
-const businessTypeOptions = [
-  { value: 'retail',         label: 'Retail Store' },
-  { value: 'restaurant',     label: 'Restaurant / Food' },
-  { value: 'wholesale',      label: 'Wholesale / Distribution' },
-  { value: 'service',        label: 'Service Business' },
-  { value: 'manufacturing',  label: 'Manufacturing' },
-  { value: 'ecommerce',      label: 'E-Commerce' },
-  { value: 'other',          label: 'Other' },
-]
-
-const countryOptions = [
-  { value: 'BD', label: 'Bangladesh' },
-  { value: 'IN', label: 'India' },
-  { value: 'US', label: 'United States' },
-  { value: 'GB', label: 'United Kingdom' },
-  { value: 'AU', label: 'Australia' },
-  { value: 'SG', label: 'Singapore' },
-  { value: 'AE', label: 'UAE' },
-]
-
-const currencyOptions = [
-  { value: 'BDT', label: 'BDT — Bangladeshi Taka' },
-  { value: 'INR', label: 'INR — Indian Rupee' },
-  { value: 'USD', label: 'USD — US Dollar' },
-  { value: 'GBP', label: 'GBP — British Pound' },
-  { value: 'AUD', label: 'AUD — Australian Dollar' },
-  { value: 'SGD', label: 'SGD — Singapore Dollar' },
-  { value: 'AED', label: 'AED — UAE Dirham' },
-]
-
-const timezoneOptions = [
-  { value: 'Asia/Dhaka',        label: 'Asia/Dhaka (UTC+6)' },
-  { value: 'Asia/Kolkata',      label: 'Asia/Kolkata (UTC+5:30)' },
-  { value: 'America/New_York',  label: 'America/New_York (UTC-5)' },
-  { value: 'Europe/London',     label: 'Europe/London (UTC+0)' },
-  { value: 'Australia/Sydney',  label: 'Australia/Sydney (UTC+11)' },
-  { value: 'Asia/Singapore',    label: 'Asia/Singapore (UTC+8)' },
-  { value: 'Asia/Dubai',        label: 'Asia/Dubai (UTC+4)' },
-]
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export function BusinessCreatePage() {
   const navigate = useNavigate()
   const [step, setStep] = useState(1)
-  const { setBusiness } = useAuthStore()
 
   const {
     register, handleSubmit, trigger, formState: { errors },
@@ -109,7 +69,8 @@ export function BusinessCreatePage() {
       },
     }),
     onSuccess: (res) => {
-      setBusiness(res.data.data, res.data.permissions)
+      // New business = new context: drop cached data from the previous one (AuthGate refetches /auth/me).
+      switchBusinessContext(res.data.data, res.data.permissions)
       toast.success('Business created!')
       navigate('/app/dashboard')
     },

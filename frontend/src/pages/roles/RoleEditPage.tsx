@@ -61,7 +61,7 @@ export default function RoleEditPage() {
       queryClient.invalidateQueries({ queryKey: ['role', id] })
       navigate('/app/roles')
     },
-    onError: (err: any) => {
+    onError: (err: unknown) => {
       const msg = getErrorMessage(err, 'Failed to update role')
       toast.error(msg)
     },

@@ -13,7 +13,6 @@ import { getErrorMessage } from '@/utils/format'
 const schema = z.object({
   email:    z.string().email('Enter a valid email'),
   password: z.string().min(1, 'Password is required'),
-  remember: z.boolean().optional(),
 })
 
 type FormData = z.infer<typeof schema>
@@ -39,7 +38,7 @@ export function LoginPage() {
         <p className="mt-1 text-sm text-gray-500">Sign in to your account to continue</p>
       </div>
 
-      {loginMutation.error && (
+      {loginMutation.error && !loginMutation.isPending && (
         <Alert variant="error" className="mb-5">
           {getErrorMessage(loginMutation.error, 'Invalid credentials. Please try again.')}
         </Alert>
@@ -67,10 +66,11 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPass((v) => !v)}
-              className="text-gray-400 hover:text-gray-600"
-              tabIndex={-1}
+              className="rounded text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              aria-label={showPass ? 'Hide password' : 'Show password'}
+              aria-pressed={showPass}
             >
-              {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showPass ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
             </button>
           }
           error={errors.password?.message}
@@ -78,15 +78,7 @@ export function LoginPage() {
           {...register('password')}
         />
 
-        <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              {...register('remember')}
-            />
-            Remember me
-          </label>
+        <div className="flex items-center justify-end">
           <Link to="/forgot-password" className="text-sm text-primary-600 hover:text-primary-700">
             Forgot password?
           </Link>

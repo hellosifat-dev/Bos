@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState, type ReactNode } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -11,10 +11,14 @@ import { Modal } from '@/components/ui/Modal'
 import { Table, Pagination, type Column } from '@/components/ui/Table'
 import { usePermission } from '@/hooks/usePermission'
 import { getErrorMessage } from '@/utils/format'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 
 export type FieldType = 'text' | 'email' | 'number' | 'textarea' | 'select' | 'checkbox' | 'date'
 
 export interface Option { value: string; label: string }
+
+/** A row from an options endpoint: an id, usually a name, plus whatever else the endpoint returns. */
+export type OptionRow = { id: string | number; name?: string } & Record<string, unknown>
 
 export interface Field {
   name: string
@@ -22,7 +26,7 @@ export interface Field {
   type?: FieldType
   options?: Option[]
   /** Load select options from an API list endpoint (fetched with ?all=1). */
-  optionsFrom?: { endpoint: string; label?: (row: any) => string; filter?: (row: any) => boolean }
+  optionsFrom?: { endpoint: string; label?: (row: OptionRow) => string; filter?: (row: OptionRow) => boolean }
   required?: boolean
   createOnly?: boolean
   placeholder?: string
@@ -54,21 +58,28 @@ export interface ResourceConfig<T> {
 
 type Row = { id: string | number }
 
+const rowName = (row: Row): string | undefined => {
+  const n = (row as { name?: unknown }).name
+  return typeof n === 'string' && n ? n : undefined
+}
+
 function useOptions(field: Field) {
   const { data } = useQuery({
     queryKey: ['options', field.optionsFrom?.endpoint],
-    queryFn: () => apiClient.get(field.optionsFrom!.endpoint, { params: { all: 1 } }).then((r) => r.data.data as any[]),
+    queryFn: () => apiClient.get(field.optionsFrom!.endpoint, { params: { all: 1 } }).then((r) => r.data.data as OptionRow[]),
     enabled: !!field.optionsFrom,
     staleTime: 60_000,
   })
   if (field.options) return field.options
-  return (data ?? []).filter((r) => field.optionsFrom?.filter?.(r) ?? true).map((r) => ({ value: String(r.id), label: field.optionsFrom?.label?.(r) ?? r.name }))
+  return (data ?? []).filter((r) => field.optionsFrom?.filter?.(r) ?? true)
+    .map((r) => ({ value: String(r.id), label: field.optionsFrom?.label?.(r) ?? String(r.name ?? r.id) }))
 }
 
 function FieldInput({ field, value, error, onChange }: {
   field: Field; value: unknown; error?: string; onChange: (v: unknown) => void
 }) {
   const options = useOptions(field)
+  const id = useId()
   const type = field.type ?? 'text'
   const label = field.label + (field.required ? ' *' : '')
 
@@ -91,11 +102,12 @@ function FieldInput({ field, value, error, onChange }: {
   if (type === 'textarea') {
     return (
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-        <textarea rows={3} value={(value as string) ?? ''} placeholder={field.placeholder}
+        <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+        <textarea id={id} rows={3} value={(value as string) ?? ''} placeholder={field.placeholder}
+                  aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
                   onChange={(e) => onChange(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-primary-500" />
-        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+        {error && <p id={`${id}-error`} className="mt-1 text-xs text-red-600">{error}</p>}
       </div>
     )
   }
@@ -142,7 +154,7 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
   const { can } = usePermission()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
-  const [term, setTerm] = useState('')
+  const term = useDebouncedValue(search.trim(), 300)
   const [editing, setEditing] = useState<T | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState<Record<string, unknown>>({})
@@ -150,13 +162,9 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
   const [deleting, setDeleting] = useState<T | null>(null)
   const singular = config.singular ?? config.title.replace(/s$/, '')
 
-  useEffect(() => {
-    const t = setTimeout(() => { setTerm(search); setPage(1) }, 300)
-    return () => clearTimeout(t)
-  }, [search])
-
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: [config.endpoint, page, term, config.params],
+    placeholderData: keepPreviousData,
     queryFn: () => apiClient.get(config.endpoint, {
       params: { page, per_page: 15, search: term || undefined, ...config.params },
     }).then((r) => r.data as { data: T[]; meta: { total: number; per_page: number } }),
@@ -176,8 +184,8 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
       qc.invalidateQueries({ queryKey: ['options'] })
       setFormOpen(false)
     },
-    onError: (err: any) => {
-      const e = err?.response?.data?.errors as Record<string, string[]> | undefined
+    onError: (err: unknown) => {
+      const e = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors
       if (e) setErrors(Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v[0]])))
       toast.error(getErrorMessage(err, 'Could not save.'))
     },
@@ -221,12 +229,12 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
         <div className="flex justify-end gap-1">
           {config.rowActions?.(row)}
           {canEdit && (config.canEdit?.(row) ?? true) && (
-            <Button variant="ghost" size="sm" aria-label="Edit" onClick={(e) => { e.stopPropagation(); openEdit(row) }}>
+            <Button variant="ghost" size="sm" aria-label={`Edit ${rowName(row) ?? singular.toLowerCase()}`} onClick={(e) => { e.stopPropagation(); openEdit(row) }}>
               <Pencil className="h-4 w-4" />
             </Button>
           )}
           {canDel && (config.canDelete?.(row) ?? true) && (
-            <Button variant="ghost" size="sm" aria-label="Delete" onClick={(e) => { e.stopPropagation(); setDeleting(row) }}>
+            <Button variant="ghost" size="sm" aria-label={`Delete ${rowName(row) ?? singular.toLowerCase()}`} onClick={(e) => { e.stopPropagation(); setDeleting(row) }}>
               <Trash2 className="h-4 w-4 text-red-500" />
             </Button>
           )}
@@ -255,9 +263,11 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
       <Card padding="none">
         <div className="border-b border-gray-100 p-4">
           <Input leftIcon={<Search className="h-4 w-4" />} placeholder={config.searchPlaceholder ?? 'Search…'}
-                 value={search} onChange={(e) => setSearch(e.target.value)} />
+                 aria-label={config.searchPlaceholder ?? `Search ${config.title.toLowerCase()}`}
+                 value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
         </div>
         <Table columns={columns} data={data?.data ?? []} keyExtractor={(r) => r.id} loading={isLoading}
+               error={error} onRetry={() => refetch()}
                emptyMessage={`No ${config.title.toLowerCase()} yet.`} />
         {data?.meta && data.meta.total > data.meta.per_page && (
           <div className="border-t border-gray-100 p-4">
@@ -271,7 +281,7 @@ export function ResourcePage<T extends Row>(config: ResourceConfig<T>) {
              footer={
                <div className="flex justify-end gap-2">
                  <Button variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
-                 <Button loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
+                 <Button loading={save.isPending} disabled={save.isPending} onClick={() => save.mutate()}>Save</Button>
                </div>
              }>
         <ResourceForm fields={fields} initial={form} errors={errors} onChange={setForm} />

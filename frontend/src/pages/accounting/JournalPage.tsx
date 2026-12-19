@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -7,16 +7,21 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
-import { Select } from '@/components/ui/Select'
+import { Spinner } from '@/components/ui/Spinner'
+import { ErrorState } from '@/components/ui/ErrorState'
+import { AsyncCombobox } from '@/components/ui/AsyncCombobox'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { Table, Pagination, type Column } from '@/components/ui/Table'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDate, getErrorMessage, money } from '@/utils/format'
 
 interface Entry { id: number; number: string; date: string; description: string; reference?: string; total: string; source_type?: string | null }
 interface EntryDetail extends Entry { lines: Array<{ id: number; debit: string; credit: string; description?: string; account: { code: string; name: string } }> }
-interface Line { account_id: string; debit: string; credit: string }
+interface AccountOpt { id: number; code: string; name: string }
+interface Line { key: number; account: AccountOpt | null; debit: string; credit: string }
 
-const blank = (): Line => ({ account_id: '', debit: '', credit: '' })
+let lineKey = 0
+const blank = (): Line => ({ key: ++lineKey, account: null, debit: '', credit: '' })
 
 export function JournalPage() {
   const qc = useQueryClient()
@@ -28,18 +33,16 @@ export function JournalPage() {
   const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
   const [description, setDescription] = useState('')
   const [reference, setReference] = useState('')
-  const [lines, setLines] = useState<Line[]>([blank(), blank()])
+  const [lines, setLines] = useState<Line[]>(() => [blank(), blank()])
+  const term = useDebouncedValue(search.trim(), 300)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['journal', page, search],
-    queryFn: () => apiClient.get('/journal-entries', { params: { page, search: search || undefined } })
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['journal', page, term],
+    queryFn: () => apiClient.get('/journal-entries', { params: { page, search: term || undefined } })
       .then((r) => r.data as { data: Entry[]; meta: { total: number; per_page: number } }),
+    placeholderData: keepPreviousData,
   })
-  const { data: accounts = [] } = useQuery({
-    queryKey: ['options', '/accounts'],
-    queryFn: () => apiClient.get('/accounts', { params: { all: 1 } }).then((r) => r.data.data as Array<{ id: number; code: string; name: string }>),
-  })
-  const { data: detail } = useQuery({
+  const { data: detail, isLoading: detailLoading, error: detailError, refetch: refetchDetail } = useQuery({
     queryKey: ['journal-entry', viewing],
     queryFn: () => apiClient.get(`/journal-entries/${viewing}`).then((r) => r.data.data as EntryDetail),
     enabled: !!viewing,
@@ -52,7 +55,7 @@ export function JournalPage() {
   const post = useMutation({
     mutationFn: () => apiClient.post('/journal-entries', {
       date, description, reference: reference || undefined,
-      lines: lines.filter((l) => l.account_id).map((l) => ({ account_id: Number(l.account_id), debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 })),
+      lines: lines.filter((l) => l.account).map((l) => ({ account_id: Number(l.account!.id), debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 })),
     }),
     onSuccess: () => {
       toast.success('Journal entry posted.')
@@ -62,8 +65,7 @@ export function JournalPage() {
     onError: (e: unknown) => toast.error(getErrorMessage(e)),
   })
 
-  const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
-  const accountOptions = accounts.map((a) => ({ value: String(a.id), label: `${a.code} · ${a.name}` }))
+  const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
 
   const columns: Column<Entry>[] = [
     { key: 'date', header: 'Date', cell: (e) => formatDate(e.date) },
@@ -80,15 +82,18 @@ export function JournalPage() {
         {can('create', 'accounting') && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>New entry</Button>}
       </div>
       <Card padding="none">
-        <div className="border-b p-4"><Input placeholder="Search entry number or description…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} /></div>
+        <div className="border-b p-4"><Input placeholder="Search entry number or description…" aria-label="Search journal entries" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} /></div>
         <Table columns={columns} data={data?.data ?? []} keyExtractor={(e) => e.id} loading={isLoading}
-               onRowClick={(e) => setViewing(e.id)} emptyMessage="No journal entries yet." />
+               error={error} onRetry={() => refetch()}
+               onRowClick={(e) => setViewing(e.id)} rowLabel={(e) => `View entry ${e.number}`} emptyMessage="No journal entries yet." />
         {data?.meta && data.meta.total > data.meta.per_page && (
           <div className="border-t p-4"><Pagination page={page} total={data.meta.total} perPage={data.meta.per_page} onChange={setPage} /></div>
         )}
       </Card>
 
       <Modal open={!!viewing} onClose={() => setViewing(null)} title={detail ? `${detail.number} · ${formatDate(detail.date)}` : 'Journal entry'} size="lg">
+        {detailLoading && <div className="flex justify-center py-8"><Spinner /></div>}
+        {detailError && !detail && <ErrorState error={detailError} title="Could not load this entry." onRetry={() => refetchDetail()} compact />}
         {detail && (
           <div className="space-y-3 text-sm">
             <p className="text-gray-600">{detail.description}{detail.reference ? ` · ${detail.reference}` : ''}</p>
@@ -119,11 +124,18 @@ export function JournalPage() {
             <Input label="Reference" value={reference} onChange={(e) => setReference(e.target.value)} />
           </div>
           {lines.map((l, i) => (
-            <div key={i} className="grid grid-cols-[1fr_110px_110px_40px] gap-2">
-              <Select aria-label="Account" value={l.account_id} placeholder="Account…" options={accountOptions} onChange={(e) => setLine(i, { account_id: e.target.value })} />
-              <Input aria-label="Debit" type="number" min="0" step="any" placeholder="Debit" value={l.debit} onChange={(e) => setLine(i, { debit: e.target.value, credit: '' })} />
-              <Input aria-label="Credit" type="number" min="0" step="any" placeholder="Credit" value={l.credit} onChange={(e) => setLine(i, { credit: e.target.value, debit: '' })} />
-              <Button variant="ghost" size="sm" aria-label="Remove line" onClick={() => setLines((ls) => ls.length > 2 ? ls.filter((_, j) => j !== i) : ls)}><Trash2 className="h-4 w-4" /></Button>
+            <div key={l.key} className="grid grid-cols-[1fr_110px_110px_40px] gap-2">
+              <AsyncCombobox<AccountOpt>
+                endpoint="/accounts"
+                ariaLabel={`Account, line ${i + 1}`}
+                placeholder="Search accounts…"
+                value={l.account}
+                onChange={(a) => setLine(l.key, { account: a })}
+                getLabel={(a) => `${a.code} · ${a.name}`}
+              />
+              <Input aria-label={`Debit, line ${i + 1}`} type="number" min="0" step="any" placeholder="Debit" value={l.debit} onChange={(e) => setLine(l.key, { debit: e.target.value, credit: '' })} />
+              <Input aria-label={`Credit, line ${i + 1}`} type="number" min="0" step="any" placeholder="Credit" value={l.credit} onChange={(e) => setLine(l.key, { credit: e.target.value, debit: '' })} />
+              <Button variant="ghost" size="sm" aria-label={`Remove line ${i + 1}`} onClick={() => setLines((ls) => ls.length > 2 ? ls.filter((x) => x.key !== l.key) : ls)}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
           <Button variant="secondary" size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setLines((ls) => [...ls, blank()])}>Add line</Button>

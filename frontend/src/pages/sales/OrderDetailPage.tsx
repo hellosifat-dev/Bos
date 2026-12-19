@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { PageSpinner } from '@/components/ui/Spinner'
+import { ErrorState } from '@/components/ui/ErrorState'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDateTime, getErrorMessage, money } from '@/utils/format'
 import { OrderStatusBadge, PaymentStatusBadge } from './salesUi'
@@ -84,14 +86,15 @@ export function OrderDetailPage() {
   const [method, setMethod] = useState('cash')
   const [reference, setReference] = useState('')
   const [returnQty, setReturnQty] = useState<Record<number, string>>({})
+  const [confirmCancel, setConfirmCancel] = useState(false)
 
-  const { data: order, isLoading } = useQuery({ queryKey: ['order', id], queryFn: () => ordersApi.get(id!) })
+  const { data: order, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['order', id], queryFn: () => ordersApi.get(id!), enabled: !!id })
 
   const done = (msg: string) => () => {
     toast.success(msg)
     qc.invalidateQueries({ queryKey: ['order', id] })
     qc.invalidateQueries({ queryKey: ['orders'] })
-    setPayOpen(false); setReturnOpen(false)
+    setPayOpen(false); setReturnOpen(false); setConfirmCancel(false)
   }
   const fail = (e: unknown) => toast.error(getErrorMessage(e))
 
@@ -109,13 +112,14 @@ export function OrderDetailPage() {
     onSuccess: done('Return processed.'), onError: fail,
   })
 
-  if (isLoading || !order) return <PageSpinner />
+  if (isLoading) return <PageSpinner />
+  if (error || !order) return <ErrorState error={error} title="Could not load this order." onRetry={() => refetch()} retrying={isFetching} />
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <button onClick={() => navigate('/app/orders')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
-          <ArrowLeft className="h-4 w-4" /> Back to orders
+        <button type="button" onClick={() => navigate('/app/orders')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to orders
         </button>
         <div className="flex flex-wrap gap-2">
           <OrderStatusBadge status={order.status} />
@@ -131,7 +135,7 @@ export function OrderDetailPage() {
           </>
         )}
         {order.status === 'draft' && can('cancel', 'orders') && (
-          <Button variant="danger" loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel</Button>
+          <Button variant="danger" loading={cancel.isPending} onClick={() => setConfirmCancel(true)}>Cancel order</Button>
         )}
         {order.balance_due > 0 && order.status !== 'cancelled' && can('create', 'payments') && (
           <Button onClick={() => { setAmount(String(order.balance_due)); setPayOpen(true) }}>Record payment</Button>
@@ -160,9 +164,22 @@ export function OrderDetailPage() {
         </Card>
       )}
 
+      <ConfirmDialog
+        open={confirmCancel}
+        title={`Cancel order ${order.number}?`}
+        confirmLabel="Cancel order"
+        cancelLabel="Keep order"
+        loading={cancel.isPending}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={() => cancel.mutate()}
+      >
+        The order will be marked as cancelled. This cannot be undone.
+        {Number(order.paid_total) > 0 && <> It has {money(order.paid_total)} in recorded payments; settle or refund them as needed.</>}
+      </ConfirmDialog>
+
       <Modal open={payOpen} onClose={() => setPayOpen(false)} title="Record payment"
              footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setPayOpen(false)}>Cancel</Button>
-               <Button loading={pay.isPending} onClick={() => pay.mutate()}>Save payment</Button></div>}>
+               <Button loading={pay.isPending} disabled={!(Number(amount) > 0)} onClick={() => pay.mutate()}>Save payment</Button></div>}>
         <div className="space-y-4">
           <Input label="Amount" type="number" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} hint={`Balance due ${money(order.balance_due)}`} />
           <Select label="Method" value={method} onChange={(e) => setMethod(e.target.value)} options={paymentMethods} />

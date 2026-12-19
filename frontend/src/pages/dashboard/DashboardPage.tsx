@@ -6,6 +6,8 @@ import { format } from 'date-fns'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { Badge }    from '@/components/ui/Badge'
 import { Spinner }  from '@/components/ui/Spinner'
+import { ErrorState } from '@/components/ui/ErrorState'
+import { usePermission } from '@/hooks/usePermission'
 import { useAuthStore } from '@/stores/authStore'
 import { apiClient }    from '@/api/client'
 import type { AuditLog } from '@/types'
@@ -32,17 +34,19 @@ function StatTile({ label, value, icon, hint }: { label: string; value: string |
 }
 
 export function DashboardPage() {
-  const { user, currentBusiness, permissions } = useAuthStore()
+  const user = useAuthStore((s) => s.user)
+  const currentBusiness = useAuthStore((s) => s.currentBusiness)
+  const { can } = usePermission()
   const businessId = currentBusiness?.id
-  const canSeeAudit = permissions.includes('*') || permissions.includes('audit_logs.view')
+  const canSeeAudit = can('audit_logs.view')
 
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['dashboard-stats', businessId],
     queryFn:  () => apiClient.get<{ data: Stats }>('/dashboard/stats').then((r) => r.data.data),
     enabled:  !!businessId,
   })
 
-  const { data: activity } = useQuery({
+  const { data: activity, error: activityError, refetch: refetchActivity } = useQuery({
     queryKey: ['dashboard-activity', businessId],
     queryFn:  () => apiClient.get<{ data: AuditLog[] }>('/audit-logs', { params: { per_page: 5 } }).then((r) => r.data.data),
     enabled:  !!businessId && canSeeAudit,
@@ -74,6 +78,8 @@ export function DashboardPage() {
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12"><Spinner size="lg" /></div>
+      ) : error || !stats ? (
+        <ErrorState error={error} title="Could not load the dashboard figures." onRetry={() => refetch()} retrying={isFetching} />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatTile label="Sales today"     value={money(stats?.sales_today ?? 0)} icon={<ShoppingCart className="h-5 w-5" />} hint={`${stats?.orders_today ?? 0} orders`} />
@@ -92,10 +98,12 @@ export function DashboardPage() {
           <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100">
             <CardHeader title="Recent activity" subtitle="Latest actions in this business" />
             <Link to="/app/audit-logs" className="flex items-center gap-1 text-sm text-primary-600 hover:underline">
-              View all <ArrowRight className="h-4 w-4" />
+              View all <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
-          {!activity || activity.length === 0 ? (
+          {activityError && !activity ? (
+            <div className="p-6"><ErrorState error={activityError} title="Could not load recent activity." onRetry={() => refetchActivity()} compact /></div>
+          ) : !activity || activity.length === 0 ? (
             <div className="py-12 text-center text-sm text-gray-400">No activity yet.</div>
           ) : (
             <div className="divide-y divide-gray-100">

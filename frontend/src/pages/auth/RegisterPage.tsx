@@ -98,10 +98,11 @@ export function RegisterPage() {
             <button
               type="button"
               onClick={() => setShowPass((v) => !v)}
-              className="text-gray-400 hover:text-gray-600"
-              tabIndex={-1}
+              className="rounded text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              aria-label={showPass ? 'Hide password' : 'Show password'}
+              aria-pressed={showPass}
             >
-              {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showPass ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
             </button>
           }
           error={errors.password?.message}

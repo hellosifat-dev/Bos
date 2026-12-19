@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
+import { hasPermission } from '@/utils/permissions'
 
 interface NavItem {
   label: string
@@ -72,7 +73,7 @@ const navItems: NavItem[] = [
 ]
 
 function visibleItems(items: NavItem[], permissions: string[]): NavItem[] {
-  const allowed = (i: NavItem) => !i.module || permissions.includes('*') || permissions.includes(`${i.module}.view`)
+  const allowed = (i: NavItem) => !i.module || hasPermission(permissions, `${i.module}.view`)
   return items
     .map((i) => (i.children ? { ...i, children: i.children.filter(allowed) } : i))
     .filter((i) => (i.children ? i.children.length > 0 : allowed(i)))
@@ -81,11 +82,13 @@ function visibleItems(items: NavItem[], permissions: string[]): NavItem[] {
 interface SidebarProps {
   collapsed: boolean
   onToggle: () => void
+  /** Expand a collapsed sidebar (used when a group is clicked while collapsed). */
+  onExpand: () => void
   mobileOpen: boolean
   onMobileClose: () => void
 }
 
-function NavItemComponent({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
+function NavItemComponent({ item, collapsed, onExpand }: { item: NavItem; collapsed: boolean; onExpand: () => void }) {
   const location = useLocation()
   const [open, setOpen] = useState(() =>
     item.children?.some((c) => c.href && location.pathname.startsWith(c.href)) ?? false
@@ -103,8 +106,9 @@ function NavItemComponent({ item, collapsed }: { item: NavItem; collapsed: boole
           )
         }
         title={collapsed ? item.label : undefined}
+        aria-label={collapsed ? item.label : undefined}
       >
-        <item.icon className="h-4 w-4 flex-shrink-0" />
+        <item.icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
         {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
       </NavLink>
     )
@@ -112,28 +116,36 @@ function NavItemComponent({ item, collapsed }: { item: NavItem; collapsed: boole
 
   if (item.children) {
     const isActive = item.children.some((c) => c.href && location.pathname.startsWith(c.href))
+    const groupId = `nav-group-${item.label.toLowerCase().replace(/\s+/g, '-')}`
     return (
       <div>
         <button
-          onClick={() => !collapsed && setOpen((o) => !o)}
+          type="button"
+          onClick={() => {
+            // Collapsed: expand the sidebar and show this group's children instead of doing nothing.
+            if (collapsed) { onExpand(); setOpen(true) } else setOpen((o) => !o)
+          }}
+          aria-expanded={!collapsed && open}
+          aria-controls={groupId}
+          aria-label={collapsed ? item.label : undefined}
           className={clsx(
             'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
             isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
           )}
           title={collapsed ? item.label : undefined}
         >
-          <item.icon className="h-4 w-4 flex-shrink-0" />
+          <item.icon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           {!collapsed && (
             <>
               <span className="flex-1 truncate text-left">{item.label}</span>
-              {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              {open ? <ChevronDown className="h-3 w-3" aria-hidden="true" /> : <ChevronRight className="h-3 w-3" aria-hidden="true" />}
             </>
           )}
         </button>
         {!collapsed && open && (
-          <div className="ml-4 mt-1 space-y-0.5 border-l-2 border-gray-100 pl-3">
+          <div id={groupId} className="ml-4 mt-1 space-y-0.5 border-l-2 border-gray-100 pl-3">
             {item.children.map((child) => (
-              <NavItemComponent key={child.label} item={child} collapsed={false} />
+              <NavItemComponent key={child.label} item={child} collapsed={false} onExpand={onExpand} />
             ))}
           </div>
         )}
@@ -144,17 +156,20 @@ function NavItemComponent({ item, collapsed }: { item: NavItem; collapsed: boole
   return null
 }
 
-export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
+export function Sidebar({ collapsed: collapsedDesktop, onToggle, onExpand, mobileOpen, onMobileClose }: SidebarProps) {
   const permissions = useAuthStore((s) => s.permissions)
+  // The mobile drawer is always shown expanded.
+  const collapsed = collapsedDesktop && !mobileOpen
   return (
     <>
       {/* Mobile backdrop */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={onMobileClose} />
+        <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={onMobileClose} aria-hidden="true" />
       )}
 
       {/* Sidebar */}
       <aside
+        aria-label="Main navigation"
         className={clsx(
           'fixed inset-y-0 left-0 z-50 flex flex-col bg-white border-r border-gray-200 transition-all duration-300',
           collapsed ? 'w-[68px]' : 'w-64',
@@ -181,16 +196,21 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Side
           )}
           <div className="flex items-center">
             <button
+              type="button"
               onClick={onToggle}
+              aria-label={collapsedDesktop ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsedDesktop}
               className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100"
             >
-              <Menu className="h-4 w-4" />
+              <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={onMobileClose}
+              aria-label="Close menu"
               className="flex lg:hidden h-7 w-7 items-center justify-center rounded-md text-gray-400"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -198,7 +218,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: Side
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
           {visibleItems(navItems, permissions).map((item) => (
-            <NavItemComponent key={item.label} item={item} collapsed={collapsed} />
+            <NavItemComponent key={item.label} item={item} collapsed={collapsed} onExpand={onExpand} />
           ))}
         </nav>
       </aside>

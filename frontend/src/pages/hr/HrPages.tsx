@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/Badge'
 import { ResourcePage, type Field } from '@/components/resource/ResourcePage'
 import { formatDate, money } from '@/utils/format'
+import { usePermission } from '@/hooks/usePermission'
 
 const statusField: Field = {
   name: 'status', label: 'Status', type: 'select', defaultValue: 'active',
@@ -51,13 +52,27 @@ export function DesignationsPage() {
 
 interface EmployeeRow {
   id: number; name: string; employee_code: string; email?: string; phone?: string; join_date: string
-  employment_type: string; basic_salary: string; status: string
+  employment_type: string; status: string
+  /** Only returned to users with salary.view. */
+  basic_salary?: string
   department?: { name: string }; designation?: { name: string }
 }
 
 const statusVariant: Record<string, 'success' | 'default' | 'danger'> = { active: 'success', inactive: 'default', terminated: 'danger' }
 
+/** Pay and bank fields: the API hides them without salary.view and rejects changes without salary.edit. */
+const salaryFields: Field[] = [
+  { name: 'basic_salary', label: 'Basic salary (monthly)', type: 'number', defaultValue: 0 },
+  { name: 'allowances', label: 'Fixed allowances', type: 'number', defaultValue: 0 },
+  { name: 'deductions', label: 'Fixed deductions', type: 'number', defaultValue: 0 },
+  { name: 'bank_account', label: 'Bank account' },
+]
+
 export function EmployeesPage() {
+  const { can } = usePermission()
+  const canViewSalary = can('salary.view')
+  // Without salary.edit the fields are left out of the form entirely, so they are never sent (not even as null).
+  const canEditSalary = can('salary.edit')
   return (
     <ResourcePage<EmployeeRow>
       title="Employees" endpoint="/employees" module="employees" searchPlaceholder="Search name, code, email or phone…"
@@ -66,7 +81,7 @@ export function EmployeesPage() {
         { key: 'department', header: 'Department', cell: (r) => r.department?.name ?? '—' },
         { key: 'designation', header: 'Designation', cell: (r) => r.designation?.name ?? '—' },
         { key: 'join_date', header: 'Joined', cell: (r) => formatDate(r.join_date) },
-        { key: 'basic_salary', header: 'Basic salary', align: 'right', cell: (r) => money(r.basic_salary) },
+        ...(canViewSalary ? [{ key: 'basic_salary', header: 'Basic salary', align: 'right' as const, cell: (r: EmployeeRow) => (r.basic_salary != null ? money(r.basic_salary) : '—') }] : []),
         { key: 'status', header: 'Status', cell: (r) => <Badge variant={statusVariant[r.status] ?? 'default'}>{r.status}</Badge> },
       ]}
       fields={[
@@ -82,10 +97,7 @@ export function EmployeesPage() {
         { name: 'branch_id', label: 'Branch', type: 'select', optionsFrom: { endpoint: '/branches' }, placeholder: 'None' },
         { name: 'department_id', label: 'Department', type: 'select', optionsFrom: { endpoint: '/departments' }, placeholder: 'None' },
         { name: 'designation_id', label: 'Designation', type: 'select', optionsFrom: { endpoint: '/designations' }, placeholder: 'None' },
-        { name: 'basic_salary', label: 'Basic salary (monthly)', type: 'number', defaultValue: 0 },
-        { name: 'allowances', label: 'Fixed allowances', type: 'number', defaultValue: 0 },
-        { name: 'deductions', label: 'Fixed deductions', type: 'number', defaultValue: 0 },
-        { name: 'bank_account', label: 'Bank account' },
+        ...(canEditSalary ? salaryFields : []),
         { name: 'status', label: 'Status', type: 'select', defaultValue: 'active', options: [
           { value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'terminated', label: 'Terminated' },
         ] },
