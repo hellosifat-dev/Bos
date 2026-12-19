@@ -18,7 +18,11 @@ class CustomerController extends CrudController
     {
         return parent::query($request)
             ->withCount(['orders' => fn ($q) => $q->where('status', '!=', 'cancelled')])
-            ->withSum(['orders as total_spent' => fn ($q) => $q->whereIn('status', ['completed', 'returned'])], 'total');
+            ->withSum(['orders as total_spent' => fn ($q) => $q->whereIn('status', ['completed', 'returned'])], 'total')
+            // Outstanding balance in the same query (it used to be one query per customer).
+            ->withSum(['orders as balance_due' => fn ($q) => $q->where('status', 'completed')], \Illuminate\Support\Facades\DB::raw(
+                'CASE WHEN (total - returned_total - paid_total + refunded_total) > 0 THEN (total - returned_total - paid_total + refunded_total) ELSE 0 END'
+            ));
     }
 
     protected function rules(Request $request, ?Model $record = null): array
@@ -36,7 +40,6 @@ class CustomerController extends CrudController
 
     protected function present(Model $record): array
     {
-        $balance = $record->orders()->where('status', 'completed')->get()->sum(fn ($o) => $o->balance_due);
-        return $record->toArray() + ['balance_due' => round($balance, 2)];
+        return ['balance_due' => round((float) ($record->balance_due ?? 0), 2)] + $record->toArray();
     }
 }

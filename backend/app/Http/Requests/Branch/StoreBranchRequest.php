@@ -13,7 +13,7 @@ class StoreBranchRequest extends FormRequest
         return [
             'name'             => 'required|string|max:255',
             'code'             => 'required|string|max:50',
-            'manager_id'       => 'nullable|exists:users,id',
+            'manager_id'       => ['nullable', \App\Support\BusinessScope::member()],
             'phone'            => 'nullable|string',
             'email'            => 'nullable|email',
             'address'          => 'nullable|array',

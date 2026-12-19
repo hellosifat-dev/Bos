@@ -26,7 +26,7 @@ class AuditService
             'user_id'        => $user?->id,
             'tenant_id'      => $this->tenantId($user),
             'business_id'    => $this->businessId(),
-            'branch_id'      => request()->header('X-Branch-ID') ?: null,
+            'branch_id'      => $this->branchId(),
             'event'          => "{$module}.{$action}",
             'auditable_type' => $module,
             'auditable_id'   => $recordId,
@@ -105,5 +105,17 @@ class AuditService
     {
         $header = request()->header('X-Business-ID');
         return $header && Business::whereKey($header)->exists() ? (int) $header : null;
+    }
+
+    /** The X-Branch-ID header only counts when it names a branch of the current business. */
+    private function branchId(): ?int
+    {
+        $header = request()->header('X-Branch-ID');
+        $businessId = $this->businessId();
+        if (!$header || !$businessId || !ctype_digit((string) $header)) {
+            return null;
+        }
+
+        return \App\Models\Branch::where('business_id', $businessId)->whereKey($header)->exists() ? (int) $header : null;
     }
 }

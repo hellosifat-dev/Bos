@@ -1,17 +1,9 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote')->hourly();
+// Remove one-time codes that are used or expired (see UserOtp::prunable).
+Schedule::command('model:prune', ['--model' => [\App\Models\UserOtp::class]])->daily();
 
-// Clean expired OTPs daily
-Schedule::command('model:prune', ['--model' => ['App\Models\UserOtp']])->daily();
-
-// Clean expired user sessions daily
-Schedule::call(function () {
-    \App\Models\UserSession::where('expires_at', '<', now())->delete();
-})->daily()->name('clean-expired-sessions');
+// Remove login tokens past their expiry (SANCTUM_TOKEN_EXPIRATION), keeping a day of grace.
+Schedule::command('sanctum:prune-expired', ['--hours' => 24])->daily();

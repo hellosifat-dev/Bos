@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant'     => \App\Http\Middleware\TenantMiddleware::class,
             'business'   => \App\Http\Middleware\BusinessMiddleware::class,
             'permission' => \App\Http\Middleware\PermissionMiddleware::class,
+            'active'     => \App\Http\Middleware\EnsureUserIsActive::class,
             'abilities' => \Laravel\Sanctum\Http\Middleware\CheckAbilities::class,
             'ability'   => \Laravel\Sanctum\Http\Middleware\CheckForAnyAbility::class,
         ]);
@@ -41,6 +42,28 @@ return Application::configure(basePath: dirname(__DIR__))
                     'errors'  => $e->errors(),
                     'data'    => null,
                 ], 422);
+            }
+        });
+
+        $exceptions->render(function (\Illuminate\Http\Exceptions\ThrottleRequestsException $e, Request $request) {
+            if ($request->is('api/*')) {
+                $retry = (int) ($e->getHeaders()['Retry-After'] ?? 60);
+                return response()->json([
+                    'success'     => false,
+                    'message'     => "Too many attempts. Please try again in {$retry} seconds.",
+                    'retry_after' => $retry,
+                    'data'        => null,
+                ], 429, $e->getHeaders());
+            }
+        });
+
+        $exceptions->render(function (\Illuminate\Auth\Access\AuthorizationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage() ?: 'This action is unauthorized.',
+                    'data'    => null,
+                ], 403);
             }
         });
 

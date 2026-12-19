@@ -13,7 +13,10 @@ class UpdateBusinessRequest extends FormRequest
         return [
             'name'       => 'sometimes|string|max:255',
             'legal_name' => 'nullable|string|max:255',
-            'email'      => 'sometimes|email',
+            'business_type' => 'sometimes|in:retail,ecommerce,wholesale,b2b,restaurant,service,manufacturing,corporate,multi_branch,subscription,other',
+            'tax_number' => 'nullable|string|max:64',
+            'country'    => 'sometimes|string|size:2',
+            'email'      => 'nullable|email',
             'phone'      => 'nullable|string',
             'address'    => 'nullable|array',
             'currency'   => 'sometimes|string|size:3',
@@ -22,6 +25,8 @@ class UpdateBusinessRequest extends FormRequest
             'logo'       => 'nullable|string',
             'favicon'    => 'nullable|string',
             'settings'   => 'nullable|array',
+            'settings.weekend_days'   => 'sometimes|array|max:6',
+            'settings.weekend_days.*' => 'integer|between:0,6|distinct',
         ];
     }
 }

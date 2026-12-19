@@ -23,9 +23,9 @@ class CategoryController extends CrudController
         ];
     }
 
-    protected function present(Model $record): array
+    protected function query(Request $request): \Illuminate\Database\Eloquent\Builder
     {
-        return $record->loadCount('products')->toArray();
+        return parent::query($request)->withCount('products');
     }
 
     protected function beforeDelete(Model $record): ?string

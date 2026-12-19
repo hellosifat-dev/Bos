@@ -33,7 +33,7 @@ class BusinessController extends Controller
             ->when($request->search, fn ($q, $s) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . strtolower($s) . '%']))
             ->withCount('branches')
             ->orderByDesc('created_at')
-            ->paginate($request->per_page ?? 15);
+            ->paginate(\App\Support\BusinessScope::perPage($request->per_page));
 
         return response()->json([
             'success' => true,
@@ -78,7 +78,7 @@ class BusinessController extends Controller
 
     public function update(UpdateBusinessRequest $request, Business $business): JsonResponse
     {
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.edit');
 
         $business = $this->businessService->update($business, $request->validated());
 
@@ -91,7 +91,7 @@ class BusinessController extends Controller
 
     public function destroy(Request $request, Business $business): JsonResponse
     {
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.delete');
 
         $this->businessService->delete($business);
 
@@ -104,7 +104,7 @@ class BusinessController extends Controller
     public function uploadLogo(Request $request, Business $business): JsonResponse
     {
         $request->validate(['logo' => 'required|image|max:2048']);
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.edit');
 
         $business = $this->businessService->uploadLogo($business, $request->file('logo'));
 
@@ -131,7 +131,7 @@ class BusinessController extends Controller
 
     public function updateSetupStep(Request $request, Business $business, string $step): JsonResponse
     {
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.edit');
 
         $this->businessService->markSetupStepComplete($business, $step);
 
@@ -148,7 +148,7 @@ class BusinessController extends Controller
     public function enableModule(Request $request, Business $business): JsonResponse
     {
         $request->validate(['module' => 'required|string']);
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.edit');
         $this->businessService->enableModule($business, $request->module);
 
         return response()->json([
@@ -160,7 +160,7 @@ class BusinessController extends Controller
     public function disableModule(Request $request, Business $business): JsonResponse
     {
         $request->validate(['module' => 'required|string']);
-        $this->authorizeBusinessAccess($request, $business);
+        $this->authorizeBusinessAccess($request, $business, 'businesses.edit');
         $this->businessService->disableModule($business, $request->module);
 
         return response()->json([
@@ -189,7 +189,12 @@ class BusinessController extends Controller
             || $user->tenants()->where('tenants.id', $tenant->id)->wherePivotIn('role', ['owner', 'admin'])->exists();
     }
 
-    private function authorizeBusinessAccess(Request $request, Business $business): void
+    /**
+     * Membership is enough to read a business. Changing it needs ownership or
+     * the named permission: a cashier who can open the business must not be
+     * able to rename or delete it.
+     */
+    private function authorizeBusinessAccess(Request $request, Business $business, ?string $permission = null): void
     {
         $tenant = $request->attributes->get('tenant');
         if ((int) $business->tenant_id !== (int) $tenant->id) {
@@ -203,6 +208,20 @@ class BusinessController extends Controller
 
         if (!$allowed) {
             abort(403, 'Access denied to this business.');
+        }
+
+        if ($permission === null || $this->permissions->isBusinessOwner($user, $business->id) || $user->is_super_admin) {
+            return;
+        }
+
+        // Tenant admins manage every business in the organisation, except deleting one.
+        $tenantAdmin = $user->tenants()->where('tenants.id', $tenant->id)->wherePivot('role', 'admin')->exists();
+        if ($tenantAdmin && $permission !== 'businesses.delete') {
+            return;
+        }
+
+        if (!$this->permissions->userCan($user, $permission, $business->id)) {
+            abort(403, 'You do not have permission to change this business.');
         }
     }
 }

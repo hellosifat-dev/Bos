@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\User;
 
+use App\Support\BusinessScope;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreUserRequest extends FormRequest
@@ -15,9 +16,9 @@ class StoreUserRequest extends FormRequest
             'email'           => 'required|email|unique:users,email',
             'phone'           => 'nullable|string|unique:users,phone',
             'password'        => 'required|string|min:8',
-            'role_id'         => 'nullable|exists:roles,id',
-            'branch_id'       => 'nullable|exists:branches,id',
-            'department_id'   => 'nullable|exists:departments,id',
+            'role_id'         => ['nullable', BusinessScope::assignableRole()],
+            'branch_id'       => ['nullable', BusinessScope::branch()],
+            'department_id'   => ['nullable', BusinessScope::department()],
             'send_invitation' => 'boolean',
         ];
     }

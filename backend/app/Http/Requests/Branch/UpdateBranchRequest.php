@@ -17,7 +17,7 @@ class UpdateBranchRequest extends FormRequest
             'city'          => 'nullable|string|max:120',
             'state'         => 'nullable|string|max:120',
             'country'       => 'nullable|string|max:120',
-            'manager_id'    => 'nullable|exists:users,id',
+            'manager_id'    => ['nullable', \App\Support\BusinessScope::member()],
             'phone'         => 'nullable|string',
             'email'         => 'nullable|email',
             'address'       => 'nullable|array',

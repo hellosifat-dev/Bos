@@ -12,7 +12,7 @@ class PayrollRun extends Model
 
     protected $fillable = [
         'tenant_id', 'business_id', 'period', 'period_start', 'period_end', 'working_days', 'status',
-        'total_gross', 'total_deductions', 'total_net', 'approved_by', 'approved_at', 'paid_at', 'notes',
+        'total_gross', 'total_deductions', 'total_net', 'approved_by', 'approved_at', 'paid_at', 'notes', 'created_by',
     ];
 
     protected function casts(): array

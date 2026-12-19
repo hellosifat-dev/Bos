@@ -9,6 +9,7 @@ use App\Http\Resources\RoleResource;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Services\AuditService;
+use App\Support\BusinessScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -27,12 +28,13 @@ class RoleController extends Controller
                 $q->where('is_system', true)
                   ->orWhere(fn($q2) => $q2->where('tenant_id', $tenantId)->where('business_id', $businessId));
             })
-            ->withCount('users')
+            ->when(!$request->user()->is_super_admin, fn ($q) => $q->where('slug', '!=', 'super_admin'))
+            ->withCount(['userRoles as users_count' => fn ($q) => $q->where('business_id', $businessId)])
             ->with('permissions')
             ->when($request->search, fn($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . strtolower($request->search) . '%']))
             ->orderBy('is_system', 'desc')
             ->orderBy('name')
-            ->paginate($request->per_page ?? 100);
+            ->paginate(BusinessScope::perPage($request->per_page, 100));
 
         return response()->json([
             'success' => true,
@@ -44,7 +46,8 @@ class RoleController extends Controller
     public function store(StoreRoleRequest $request): JsonResponse
     {
         $data                = $request->validated();
-        $permissionIds       = Arr::pull($data, 'permission_ids', []);
+        $permissionIds       = Arr::pull($data, 'permission_ids', []) ?? [];
+        BusinessScope::assertGrantable($request->user(), $permissionIds);
         $business            = $request->attributes->get('business');
         $data['tenant_id']   = $business->tenant_id;
         $business_id         = $business->id;
@@ -84,12 +87,15 @@ class RoleController extends Controller
     public function update(UpdateRoleRequest $request, string $id): JsonResponse
     {
         $role = $this->customRole($request, $id);
+        if ($request->has('permission_ids')) {
+            BusinessScope::assertGrantable($request->user(), $request->permission_ids ?? []);
+        }
 
         $old = $role->toArray();
         $role->update($request->safe()->except('permission_ids', 'slug'));
 
         if ($request->has('permission_ids')) {
-            $role->permissions()->sync($request->permission_ids);
+            $role->permissions()->sync($request->permission_ids ?? []);
         }
 
         $this->auditService->record('update', 'roles', $role->id, $old, $request->validated());
@@ -120,6 +126,7 @@ class RoleController extends Controller
         $request->validate(['permission_ids' => 'required|array', 'permission_ids.*' => 'exists:permissions,id']);
 
         $role = $this->customRole($request, $id);
+        BusinessScope::assertGrantable($request->user(), $request->permission_ids);
 
         $role->permissions()->sync($request->permission_ids);
         $this->auditService->record('sync_permissions', 'roles', $role->id, null, ['permission_ids' => $request->permission_ids]);

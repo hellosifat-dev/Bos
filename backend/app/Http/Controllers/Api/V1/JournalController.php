@@ -12,6 +12,9 @@ use Illuminate\Validation\Rule;
 
 class JournalController extends Controller
 {
+    /** System accounts whose balance must come only from their subledgers. */
+    private const CONTROL_ACCOUNTS = ['receivable', 'inventory'];
+
     public function __construct(private AccountingService $accounting, private AuditService $audit) {}
 
     public function index(Request $request): JsonResponse
@@ -54,6 +57,16 @@ class JournalController extends Controller
             'lines.*.credit'     => 'nullable|numeric|min:0',
             'lines.*.description'=> 'nullable|string|max:255',
         ]);
+
+        // Receivables and inventory are driven by orders and stock movements; a
+        // hand-made entry there would put the ledger out of step with customer
+        // balances and stock value, so those go through their own screens.
+        $controlled = \App\Models\Account::whereIn('id', array_column($data['lines'], 'account_id'))
+            ->whereIn('system_key', self::CONTROL_ACCOUNTS)->pluck('name');
+        if ($controlled->isNotEmpty()) {
+            $msg = 'Post to ' . $controlled->join(', ') . ' through sales, payments or inventory, not a manual entry.';
+            return response()->json(['success' => false, 'message' => $msg, 'errors' => ['lines' => [$msg]]], 422);
+        }
 
         $entry = $this->accounting->post(
             app('current_business'),

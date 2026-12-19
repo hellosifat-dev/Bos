@@ -7,6 +7,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserOtp extends Model
 {
+    use \Illuminate\Database\Eloquent\Prunable;
+
+    /** Codes are kept for a day after they stop working (the lockout window needs the last hour). */
+    public function prunable()
+    {
+        return static::where('created_at', '<', now()->subDay());
+    }
+
     protected $fillable = [
         'user_id',
         'otp',
@@ -34,7 +42,7 @@ class UserOtp extends Model
 
     public function isValid(): bool
     {
-        return !$this->is_used && $this->expires_at->isFuture() && $this->attempts < 5;
+        return !$this->is_used && $this->expires_at->isFuture() && $this->attempts < (int) config('bos.otp.max_attempts', 5);
     }
 
     public function scopeUnused($query)

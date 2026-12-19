@@ -26,7 +26,7 @@ class BranchController extends Controller
             ->when($request->search, fn($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . strtolower($request->search) . '%']))
             ->when($request->status, fn($q) => $q->where('status', $request->status))
             ->orderBy('name')
-            ->paginate($request->per_page ?? 15);
+            ->paginate(\App\Support\BusinessScope::perPage($request->per_page));
 
         return response()->json([
             'success' => true,
@@ -89,10 +89,24 @@ class BranchController extends Controller
             ->where('business_id', $request->header('X-Business-ID'))
             ->findOrFail($id);
 
-        $old = $branch->toArray();
-        $branch->update($request->validated());
+        $old  = $branch->toArray();
+        $data = $request->validated();
 
-        $this->auditService->record('update', 'branches', $branch->id, $old, $request->validated());
+        // Exactly one headquarters per business.
+        if (array_key_exists('is_headquarters', $data)) {
+            if ($data['is_headquarters']) {
+                Branch::where('business_id', $branch->business_id)->where('id', '!=', $branch->id)->update(['is_headquarters' => false]);
+            } elseif ($branch->is_headquarters) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Make another branch the headquarters first.',
+                ], 422);
+            }
+        }
+
+        $branch->update($data);
+
+        $this->auditService->record('update', 'branches', $branch->id, $old, $data);
 
         return response()->json([
             'success' => true,

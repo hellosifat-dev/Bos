@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\Employee;
 use App\Services\AuditService;
+use App\Support\BusinessScope;
+use Illuminate\Validation\ValidationException;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +26,7 @@ class AttendanceController extends Controller
         $records = Attendance::whereDate('date', $date)->get()->keyBy('employee_id');
         $rows = Employee::where('status', 'active')
             ->whereDate('join_date', '<=', $date)
+            ->when(!$this->canManage($request), fn ($q) => $q->where('user_id', $request->user()->id))
             ->with(['department:id,name'])
             ->when($request->query('department_id'), fn ($q, $v) => $q->where('department_id', $v))
             ->orderBy('name')
@@ -53,6 +56,19 @@ class AttendanceController extends Controller
             'records.*.check_out'   => 'nullable|date_format:H:i',
             'records.*.note'        => 'nullable|string|max:255',
         ]);
+
+        // Without attendance.edit people record only their own attendance, and only for today.
+        if (!$this->canManage($request)) {
+            $own = Employee::where('user_id', $request->user()->id)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            foreach ($data['records'] as $r) {
+                if (!in_array((int) $r['employee_id'], $own, true)) {
+                    throw ValidationException::withMessages(['records' => ['You can only record your own attendance.']]);
+                }
+            }
+            if ($data['date'] !== today()->toDateString()) {
+                throw ValidationException::withMessages(['date' => ['You can only record attendance for today.']]);
+            }
+        }
 
         DB::transaction(function () use ($data) {
             foreach ($data['records'] as $r) {
@@ -87,7 +103,9 @@ class AttendanceController extends Controller
         $counts = Attendance::whereBetween('date', [$start->toDateString(), $start->endOfMonth()->toDateString()])
             ->get()->groupBy('employee_id');
 
-        $rows = Employee::where('status', '!=', 'inactive')->orderBy('name')->get()->map(function ($e) use ($counts) {
+        $rows = Employee::where('status', '!=', 'inactive')
+            ->when(!$this->canManage($request), fn ($q) => $q->where('user_id', $request->user()->id))
+            ->orderBy('name')->get()->map(function ($e) use ($counts) {
             $c = ($counts[$e->id] ?? collect())->countBy('status');
             return [
                 'employee_id' => $e->id, 'name' => $e->name, 'employee_code' => $e->employee_code,
@@ -97,5 +115,10 @@ class AttendanceController extends Controller
         });
 
         return response()->json(['success' => true, 'data' => $rows, 'month' => $month]);
+    }
+
+    private function canManage(Request $request): bool
+    {
+        return BusinessScope::can($request->user(), 'attendance.edit');
     }
 }

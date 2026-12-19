@@ -47,7 +47,7 @@ class PermissionService
         return $permissions;
     }
 
-    private function isBusinessOwner(User $user, int $businessId): bool
+    public function isBusinessOwner(User $user, int $businessId): bool
     {
         $business = Business::find($businessId);
         if (!$business) {

@@ -27,17 +27,34 @@ class InventoryController extends Controller
     {
         $warehouseId = $request->query('warehouse_id');
 
-        $query = Product::query()
+        // Quantity on hand as a correlated subquery, so filtering, totals and
+        // paging all happen in the database instead of loading every product.
+        $qty  = 'COALESCE((SELECT SUM(s.quantity) FROM stocks s WHERE s.product_id = products.id'
+              . ($warehouseId ? ' AND s.warehouse_id = ?' : '') . '), 0)';
+        $bind = $warehouseId ? [(int) $warehouseId] : [];
+
+        $base = Product::query()
             ->where('track_stock', true)
-            ->with(['category:id,name', 'unit:id,short_name'])
-            ->withSum(['stocks as quantity' => fn ($q) => $warehouseId ? $q->where('warehouse_id', $warehouseId) : $q], 'quantity')
             ->when($request->query('search'), function ($q, $s) {
                 $t = '%' . strtolower($s) . '%';
                 $q->where(fn ($q2) => $q2->whereRaw('LOWER(name) LIKE ?', [$t])->orWhereRaw('LOWER(sku) LIKE ?', [$t]));
             })
-            ->orderBy('name');
+            ->when($request->boolean('low_stock'), fn ($q) => $q->whereRaw("{$qty} <= products.reorder_level", $bind));
 
-        $rows = $query->get()->map(function (Product $p) {
+        $totals = (clone $base)->toBase()->selectRaw(
+            "COUNT(*) AS total_rows, COALESCE(SUM({$qty} * products.cost_price), 0) AS total_value, "
+            . "COALESCE(SUM(CASE WHEN {$qty} <= products.reorder_level THEN 1 ELSE 0 END), 0) AS low_rows",
+            array_merge($bind, $bind),
+        )->first();
+
+        $page = (clone $base)
+            ->select('products.*')
+            ->selectRaw("{$qty} AS quantity", $bind)
+            ->with(['category:id,name', 'unit:id,short_name'])
+            ->orderBy('name')
+            ->paginate(\App\Support\BusinessScope::perPage($request->query('per_page'), 20));
+
+        $rows = collect($page->items())->map(function (Product $p) {
             $qty = (float) ($p->quantity ?? 0);
             return [
                 'product_id'    => $p->id,
@@ -53,23 +70,16 @@ class InventoryController extends Controller
             ];
         });
 
-        if ($request->boolean('low_stock')) {
-            $rows = $rows->where('low_stock', true);
-        }
-
-        $perPage = min((int) $request->query('per_page', 20), 100);
-        $page    = max((int) $request->query('page', 1), 1);
-
         return response()->json([
             'success' => true,
-            'data'    => $rows->values()->forPage($page, $perPage)->values(),
+            'data'    => $rows->values(),
             'meta'    => [
-                'current_page' => $page,
-                'last_page'    => max((int) ceil($rows->count() / $perPage), 1),
-                'per_page'     => $perPage,
-                'total'        => $rows->count(),
-                'total_value'  => round($rows->sum('value'), 2),
-                'low_stock'    => $rows->where('low_stock', true)->count(),
+                'current_page' => $page->currentPage(),
+                'last_page'    => $page->lastPage(),
+                'per_page'     => $page->perPage(),
+                'total'        => $page->total(),
+                'total_value'  => round((float) $totals->total_value, 2),
+                'low_stock'    => (int) $totals->low_rows,
             ],
         ]);
     }

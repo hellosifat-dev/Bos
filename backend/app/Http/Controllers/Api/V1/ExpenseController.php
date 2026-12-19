@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Expense;
 use App\Services\AccountingService;
 use App\Services\AuditService;
+use App\Support\BusinessScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,14 +64,19 @@ class ExpenseController extends CrudController
 
     public function approve(string $id): JsonResponse
     {
-        $expense = Expense::findOrFail($id);
-        if ($expense->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => ['This expense has already been reviewed.']]);
-        }
-
-        DB::transaction(function () use ($expense) {
+        $expense = DB::transaction(function () use ($id) {
+            // Lock and re-check so a double click cannot post the expense twice.
+            $expense = Expense::whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($expense->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => ['This expense has already been reviewed.']]);
+            }
+            // Maker-checker: whoever entered an expense cannot approve it (owners excepted).
+            if ((int) $expense->created_by === (int) auth()->id() && !BusinessScope::isOwner(auth()->user())) {
+                throw ValidationException::withMessages(['status' => ['An expense must be approved by someone other than the person who entered it.']]);
+            }
             $expense->update(['status' => 'approved', 'approved_by' => auth()->id(), 'approved_at' => now()]);
             $this->accounting->recordExpense($expense);
+            return $expense;
         });
         $this->audit->record('approve', 'expenses', $expense->id);
 
@@ -79,11 +85,14 @@ class ExpenseController extends CrudController
 
     public function reject(string $id): JsonResponse
     {
-        $expense = Expense::findOrFail($id);
-        if ($expense->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => ['This expense has already been reviewed.']]);
-        }
-        $expense->update(['status' => 'rejected', 'approved_by' => auth()->id(), 'approved_at' => now()]);
+        $expense = DB::transaction(function () use ($id) {
+            $expense = Expense::whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($expense->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => ['This expense has already been reviewed.']]);
+            }
+            $expense->update(['status' => 'rejected', 'approved_by' => auth()->id(), 'approved_at' => now()]);
+            return $expense;
+        });
         $this->audit->record('reject', 'expenses', $expense->id);
 
         return response()->json(['success' => true, 'message' => 'Expense rejected.', 'data' => $expense->fresh($this->with)]);

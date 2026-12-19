@@ -25,6 +25,8 @@ class BusinessResource extends JsonResource
             'logo'                => $this->logo,
             'favicon'             => $this->favicon,
             'status'              => $this->status,
+            'owner_id'            => $this->owner_id,
+            'settings'            => (object) ($this->settings ?? []),
             'setup_completed_at'  => $this->setup_completed_at,
             'setup_progress'      => $this->when(isset($this->setup_progress), $this->setup_progress),
             'branches_count'      => $this->when(isset($this->branches_count), $this->branches_count),

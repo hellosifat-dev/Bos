@@ -101,6 +101,11 @@ class AccountingTest extends TestCase
             'lines' => [['account_id' => $accounts['bank']['id'], 'debit' => 1000], ['account_id' => $accounts['owner_equity']['id'], 'credit' => 1000]],
         ], $h)->assertCreated();
         $this->getJson('/api/v1/journal-entries/' . $je->json('data.id'), $h)->assertOk()->assertJsonCount(2, 'data.lines');
+        // Receivables and inventory only move through their own flows.
+        $this->postJson('/api/v1/journal-entries', [
+            'date' => now()->toDateString(), 'description' => 'Fudge stock',
+            'lines' => [['account_id' => $accounts['inventory']['id'], 'debit' => 50], ['account_id' => $accounts['owner_equity']['id'], 'credit' => 50]],
+        ], $h)->assertStatus(422)->assertJsonValidationErrors('lines');
         $this->assertTrue($this->getJson('/api/v1/reports/balance-sheet', $h)->json('data.balanced'));
 
         // System accounts are protected

@@ -29,7 +29,7 @@ class AuditLogController extends Controller
             ->when($request->date_to, fn($q) => $q->where('created_at', '<=', $request->date_to . ' 23:59:59'))
             ->with('user:id,first_name,last_name,email')
             ->orderByDesc('created_at')
-            ->paginate($request->per_page ?? 20);
+            ->paginate(\App\Support\BusinessScope::perPage($request->per_page, 20));
 
         return response()->json([
             'success' => true,
