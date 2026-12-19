@@ -37,10 +37,8 @@ class User extends Authenticatable
         'email_verified_at',
         'phone_verified',
         'phone_verified_at',
-        'two_factor_enabled',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
-        'is_super_admin',
+        // two_factor_* and is_super_admin are deliberately not mass-assignable;
+        // they are only ever set with forceFill() by the code that owns them.
         'last_login_at',
         'last_login_ip',
         'preferences',

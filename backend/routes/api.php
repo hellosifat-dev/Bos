@@ -51,25 +51,25 @@ Route::prefix('v1')->group(function () {
 
     // ── PUBLIC AUTH ─────────────────────────────────────────────────────
     Route::prefix('auth')->group(function () {
-        Route::post('/register',        [AuthController::class, 'register']);
-        Route::post('/login',           [AuthController::class, 'login']);
-        Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-        Route::post('/reset-password',  [AuthController::class, 'resetPassword']);
-        Route::post('/send-otp',        [AuthController::class, 'sendOtp']);
-        Route::post('/verify-otp',      [AuthController::class, 'verifyOtp']);
+        Route::post('/register',        [AuthController::class, 'register'])->middleware('throttle:auth-register');
+        Route::post('/login',           [AuthController::class, 'login'])->middleware('throttle:auth-login');
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth-mail');
+        Route::post('/reset-password',  [AuthController::class, 'resetPassword'])->middleware('throttle:auth-login');
+        Route::post('/send-otp',        [AuthController::class, 'sendOtp'])->middleware('throttle:auth-mail');
+        Route::post('/verify-otp',      [AuthController::class, 'verifyOtp'])->middleware('throttle:auth-code');
     });
 
     // ── 2FA CHALLENGE (accepts the limited "2fa-pending" token or a full one) ──
-    Route::middleware('auth:sanctum')->post('/auth/2fa/verify', [AuthController::class, 'verify2FA']);
+    Route::middleware(['auth:sanctum', 'throttle:auth-code'])->post('/auth/2fa/verify', [AuthController::class, 'verify2FA']);
 
     // ── AUTHENTICATED (full-access tokens only) ──────────────────────────
-    Route::middleware(['auth:sanctum', 'abilities:*'])->group(function () {
+    Route::middleware(['auth:sanctum', 'abilities:*', 'active', 'throttle:api'])->group(function () {
 
         Route::prefix('auth')->group(function () {
             Route::post('/logout',          [AuthController::class, 'logout']);
             Route::post('/refresh',         [AuthController::class, 'refresh']);
-            Route::post('/2fa/enable',      [AuthController::class, 'enable2FA']);
-            Route::post('/2fa/disable',     [AuthController::class, 'disable2FA']);
+            Route::post('/2fa/enable',      [AuthController::class, 'enable2FA'])->middleware('throttle:auth-code');
+            Route::post('/2fa/disable',     [AuthController::class, 'disable2FA'])->middleware('throttle:auth-code');
             Route::get('/sessions',         [AuthController::class, 'sessions']);
             Route::delete('/sessions/{id}', [AuthController::class, 'revokeSession']);
             Route::get('/me',               [AuthController::class, 'me']);
@@ -80,8 +80,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/',                          [BusinessController::class, 'index']);
             Route::post('/',                         [BusinessController::class, 'store']);
             Route::get('/{business}',                [BusinessController::class, 'show']);
-            Route::put('/{business}',                [BusinessController::class, 'update']);
-            Route::delete('/{business}',             [BusinessController::class, 'destroy']);
+            Route::put('/{business}',                [BusinessController::class, 'update']);      // owner or businesses.edit (checked in controller)
+            Route::delete('/{business}',             [BusinessController::class, 'destroy']);     // owner or businesses.delete
             Route::get('/{business}/setup-progress', [BusinessController::class, 'setupProgress']);
             Route::post('/{business}/switch',        [BusinessController::class, 'switch']);
             Route::post('/{business}/setup/{step}',  [BusinessController::class, 'updateSetupStep']);
@@ -160,7 +160,7 @@ Route::prefix('v1')->group(function () {
             Route::post('leave-requests',              [LeaveController::class, 'store'])->middleware('permission:create,leave');
             Route::post('leave-requests/{id}/approve', [LeaveController::class, 'approve'])->middleware('permission:approve,leave');
             Route::post('leave-requests/{id}/reject',  [LeaveController::class, 'reject'])->middleware('permission:reject,leave');
-            Route::delete('leave-requests/{id}',       [LeaveController::class, 'destroy'])->middleware('permission:create,leave');
+            Route::delete('leave-requests/{id}',       [LeaveController::class, 'destroy'])->middleware('permission:create,leave'); // own pending requests only, unless approver
 
             Route::get('payroll',                          [PayrollController::class, 'index'])->middleware('permission:view,payroll');
             Route::post('payroll',                         [PayrollController::class, 'store'])->middleware('permission:create,payroll');
@@ -168,7 +168,7 @@ Route::prefix('v1')->group(function () {
             Route::put('payroll/{id}/payslips/{slipId}',   [PayrollController::class, 'updatePayslip'])->middleware('permission:edit,payroll');
             Route::post('payroll/{id}/approve',            [PayrollController::class, 'approve'])->middleware('permission:approve,payroll');
             Route::post('payroll/{id}/pay',                [PayrollController::class, 'pay'])->middleware('permission:approve,payroll');
-            Route::delete('payroll/{id}',                  [PayrollController::class, 'destroy'])->middleware('permission:create,payroll');
+            Route::delete('payroll/{id}',                  [PayrollController::class, 'destroy'])->middleware('permission:delete,payroll');
 
             // ── Phase 5: Accounting & Reports ───────────────────────────
             crud('accounts', AccountController::class, 'accounting');
@@ -183,12 +183,13 @@ Route::prefix('v1')->group(function () {
             Route::post('expenses/{id}/reject',  [ExpenseController::class, 'reject'])->middleware('permission:reject,expenses');
 
             Route::prefix('reports')->middleware('permission:view,reports')->group(function () {
-                Route::get('profit-loss',   [ReportController::class, 'profitLoss']);
-                Route::get('balance-sheet', [ReportController::class, 'balanceSheet']);
-                Route::get('trial-balance', [ReportController::class, 'trialBalance']);
-                Route::get('sales',         [ReportController::class, 'sales']);
-                Route::get('inventory',     [ReportController::class, 'inventory']);
-                Route::get('expenses',      [ReportController::class, 'expenses']);
+                // Financial statements also need ledger access; the rest need the source module.
+                Route::get('profit-loss',   [ReportController::class, 'profitLoss'])->middleware('permission:view,accounting');
+                Route::get('balance-sheet', [ReportController::class, 'balanceSheet'])->middleware('permission:view,accounting');
+                Route::get('trial-balance', [ReportController::class, 'trialBalance'])->middleware('permission:view,accounting');
+                Route::get('sales',         [ReportController::class, 'sales'])->middleware('permission:view,orders');
+                Route::get('inventory',     [ReportController::class, 'inventory'])->middleware('permission:view,inventory');
+                Route::get('expenses',      [ReportController::class, 'expenses'])->middleware('permission:view,expenses');
             });
 
             // Audit Logs

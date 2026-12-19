@@ -88,8 +88,8 @@ class SalesService
             throw ValidationException::withMessages(['items' => ['Add at least one item.']]);
         }
 
-        $subtotal = $lineDiscounts = $tax = $total = 0.0;
-
+        // First pass: price each line before tax.
+        $prepared = [];
         foreach ($items as $i => $line) {
             $product = Product::find($line['product_id']);
             if (!$product || $product->status !== 'active') {
@@ -100,46 +100,64 @@ class SalesService
             $price    = isset($line['unit_price']) ? (float) $line['unit_price'] : (float) $product->sell_price;
             $gross    = round($qty * $price, 2);
             $discount = min(round((float) ($line['discount'] ?? 0), 2), $gross);
-            $net      = $gross - $discount;
-            $lineTax  = round($net * (float) $product->tax_rate / 100, 2);
-
-            $order->items()->create([
-                'product_id' => $product->id,
-                'name'       => $product->name,
-                'sku'        => $product->sku,
-                'quantity'   => $qty,
-                'unit_price' => $price,
-                'unit_cost'  => (float) $product->cost_price,
-                'discount'   => $discount,
-                'tax_rate'   => (float) $product->tax_rate,
-                'tax_amount' => $lineTax,
-                'line_total' => $net + $lineTax,
-            ]);
-
-            $subtotal      += $gross;
-            $lineDiscounts += $discount;
-            $tax           += $lineTax;
-            $total         += $net + $lineTax;
+            $prepared[] = compact('product', 'qty', 'price', 'gross', 'discount') + ['net' => round($gross - $discount, 2)];
         }
 
-        $orderDiscount = min(max($orderDiscount, 0), $total);
+        // An order-level discount lowers the taxable amount, so it is spread
+        // over the lines (by their net value) before tax is worked out.
+        $netSum        = array_sum(array_column($prepared, 'net'));
+        $orderDiscount = round(min(max($orderDiscount, 0), $netSum), 2);
+        $remaining     = $orderDiscount;
+        $last          = count($prepared) - 1;
+
+        $subtotal = $discounts = $tax = $total = 0.0;
+
+        foreach ($prepared as $idx => $p) {
+            $share = $idx === $last
+                ? $remaining
+                : ($netSum > 0 ? round($orderDiscount * $p['net'] / $netSum, 2) : 0.0);
+            $share      = min($share, $p['net']);
+            $remaining  = round($remaining - $share, 2);
+            $taxable    = round($p['net'] - $share, 2);
+            $lineTax    = round($taxable * (float) $p['product']->tax_rate / 100, 2);
+
+            $order->items()->create([
+                'product_id' => $p['product']->id,
+                'name'       => $p['product']->name,
+                'sku'        => $p['product']->sku,
+                'quantity'   => $p['qty'],
+                'unit_price' => $p['price'],
+                'unit_cost'  => (float) $p['product']->cost_price,
+                'discount'   => round($p['discount'] + $share, 2),
+                'tax_rate'   => (float) $p['product']->tax_rate,
+                'tax_amount' => $lineTax,
+                'line_total' => round($taxable + $lineTax, 2),
+            ]);
+
+            $subtotal  += $p['gross'];
+            $discounts += $p['discount'] + $share;
+            $tax       += $lineTax;
+            $total     += $taxable + $lineTax;
+        }
 
         $order->update([
             'subtotal'       => round($subtotal, 2),
-            'discount_total' => round($lineDiscounts + $orderDiscount, 2),
+            'discount_total' => round($discounts, 2),
             'tax_total'      => round($tax, 2),
-            'total'          => round($total - $orderDiscount, 2),
+            'total'          => round($total, 2),
         ]);
     }
 
     /** Finalise a draft: deduct stock. */
     public function complete(Order $order): Order
     {
-        if ($order->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => ['Only draft orders can be completed.']]);
-        }
-
         return DB::transaction(function () use ($order) {
+            // Lock and re-check: two simultaneous completes must not deduct stock twice.
+            $order = $this->lock($order);
+            if ($order->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => ['Only draft orders can be completed.']]);
+            }
+
             $warehouse = $order->warehouse ?? $this->inventory->defaultWarehouse($order->business);
 
             foreach ($order->items()->with('product')->get() as $item) {
@@ -156,31 +174,57 @@ class SalesService
         });
     }
 
+    /**
+     * Cancel a draft. Any deposit taken on it is refunded the same way it was
+     * paid, so the ledger and the customer are both square.
+     */
     public function cancel(Order $order): Order
     {
-        if ($order->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => ['Completed orders must be returned instead of cancelled.']]);
-        }
-        if ((float) $order->paid_total > 0) {
-            throw ValidationException::withMessages(['status' => ['Refund the payments before cancelling.']]);
-        }
+        return DB::transaction(function () use ($order) {
+            $order = $this->lock($order);
+            if ($order->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => ['Completed orders must be returned instead of cancelled.']]);
+            }
 
-        $order->update(['status' => 'cancelled']);
-        return $order;
+            foreach ($order->payments()->where('type', 'payment')->get() as $paid) {
+                $refund = $order->payments()->create([
+                    'tenant_id'   => $order->tenant_id,
+                    'business_id' => $order->business_id,
+                    'type'        => 'refund',
+                    'amount'      => $paid->amount,
+                    'method'      => $paid->method,
+                    'reference'   => "Cancelled {$order->number}",
+                    'paid_at'     => now(),
+                    'received_by' => auth()->id(),
+                ]);
+                $order->increment('refunded_total', (float) $paid->amount);
+                $this->accounting->recordPayment($refund);
+            }
+
+            $order->update(['status' => 'cancelled']);
+            if ((float) $order->refunded_total > 0) {
+                $order->update(['payment_status' => 'refunded']);
+            }
+
+            return $order->fresh(['items', 'payments', 'customer']);
+        });
     }
 
     public function addPayment(Order $order, float $amount, string $method, ?string $reference = null): Payment
     {
-        if (in_array($order->status, ['cancelled', 'returned'], true)) {
-            throw ValidationException::withMessages(['amount' => ['This order no longer accepts payments.']]);
-        }
-
-        $due = $order->balance_due;
-        if ($amount <= 0 || round($amount, 2) > $due) {
-            throw ValidationException::withMessages(['amount' => ["Amount must be between 0.01 and the balance due ({$due})."]]);
-        }
-
         return DB::transaction(function () use ($order, $amount, $method, $reference) {
+            // The balance is read under a row lock, so two payments cannot both
+            // pass the check and overpay the order.
+            $order = $this->lock($order);
+            if (in_array($order->status, ['cancelled', 'returned'], true)) {
+                throw ValidationException::withMessages(['amount' => ['This order no longer accepts payments.']]);
+            }
+
+            $due = $order->balance_due;
+            if ($amount <= 0 || round($amount, 2) > $due) {
+                throw ValidationException::withMessages(['amount' => ["Amount must be between 0.01 and the balance due ({$due})."]]);
+            }
+
             $payment = $order->payments()->create([
                 'tenant_id'   => $order->tenant_id,
                 'business_id' => $order->business_id,
@@ -205,11 +249,12 @@ class SalesService
      */
     public function returnItems(Order $order, array $lines, string $method = 'cash'): Order
     {
-        if ($order->status !== 'completed') {
-            throw ValidationException::withMessages(['status' => ['Only completed orders can be returned.']]);
-        }
-
         return DB::transaction(function () use ($order, $lines, $method) {
+            $order = $this->lock($order);
+            if ($order->status !== 'completed') {
+                throw ValidationException::withMessages(['status' => ['Only completed orders can be returned.']]);
+            }
+
             $items = $order->items()->with('product')->get()->keyBy('id');
             if (!$lines) {
                 $lines = $items->map(fn ($i) => ['item_id' => $i->id, 'quantity' => (float) $i->quantity - (float) $i->returned_quantity])
@@ -272,6 +317,11 @@ class SalesService
 
             return $order->fresh(['items', 'payments', 'customer']);
         });
+    }
+
+    private function lock(Order $order): Order
+    {
+        return Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
     }
 
     private function refreshPaymentStatus(Order $order): void

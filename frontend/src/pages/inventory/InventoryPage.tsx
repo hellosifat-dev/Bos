@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { ArrowLeftRight, SlidersHorizontal } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { Table, Pagination, type Column } from '@/components/ui/Table'
+import { Tabs } from '@/components/ui/Tabs'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { ResourceForm, type Field } from '@/components/resource/ResourcePage'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDateTime, getErrorMessage, money } from '@/utils/format'
@@ -60,8 +62,8 @@ function StockAction({ title, endpoint, fields, open, onClose }: {
       qc.invalidateQueries({ queryKey: ['/products'] })
       setForm({}); setErrors({}); onClose()
     },
-    onError: (err: any) => {
-      const e = err?.response?.data?.errors as Record<string, string[]> | undefined
+    onError: (err: unknown) => {
+      const e = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors
       if (e) setErrors(Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v[0]])))
       toast.error(getErrorMessage(err))
     },
@@ -70,7 +72,7 @@ function StockAction({ title, endpoint, fields, open, onClose }: {
     <Modal open={open} onClose={onClose} title={title} size="xl"
            footer={<div className="flex justify-end gap-2">
              <Button variant="secondary" onClick={onClose}>Cancel</Button>
-             <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>Save</Button>
+             <Button loading={mutation.isPending} disabled={mutation.isPending} onClick={() => mutation.mutate()}>Save</Button>
            </div>}>
       <ResourceForm fields={fields} initial={form} errors={errors} onChange={setForm} />
     </Modal>
@@ -86,22 +88,25 @@ export function InventoryPage() {
   const [page, setPage] = useState(1)
   const [mPage, setMPage] = useState(1)
   const [modal, setModal] = useState<'adjust' | 'transfer' | null>(null)
+  const term = useDebouncedValue(search.trim(), 300)
 
   const { data: warehouses } = useQuery({
     queryKey: ['options', '/warehouses'],
     queryFn: () => apiClient.get('/warehouses', { params: { all: 1 } }).then((r) => r.data.data as Array<{ id: number; name: string }>),
   })
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['inventory', warehouse, lowOnly, search, page],
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['inventory', warehouse, lowOnly, term, page],
+    placeholderData: keepPreviousData,
     queryFn: () => apiClient.get('/inventory', {
-      params: { warehouse_id: warehouse || undefined, low_stock: lowOnly ? 1 : undefined, search: search || undefined, page },
+      params: { warehouse_id: warehouse || undefined, low_stock: lowOnly ? 1 : undefined, search: term || undefined, page },
     }).then((r) => r.data as { data: StockRow[]; meta: { total: number; per_page: number; total_value: number; low_stock: number } }),
     enabled: tab === 'stock',
   })
 
-  const { data: movements, isLoading: mLoading } = useQuery({
+  const { data: movements, isLoading: mLoading, error: mError, refetch: mRefetch } = useQuery({
     queryKey: ['inventory-movements', warehouse, mPage],
+    placeholderData: keepPreviousData,
     queryFn: () => apiClient.get('/inventory/movements', { params: { warehouse_id: warehouse || undefined, page: mPage } })
       .then((r) => r.data as { data: Movement[]; meta: { total: number; per_page: number } }),
     enabled: tab === 'movements',
@@ -150,24 +155,19 @@ export function InventoryPage() {
         </div>
       </div>
 
-      <div className="flex gap-2 border-b border-gray-200">
-        {(['stock', 'movements'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)}
-                  className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === t ? 'border-primary-600 text-primary-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-            {t === 'stock' ? 'Stock levels' : 'Movements'}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Inventory views" idPrefix="inventory" value={tab} onChange={setTab}
+            tabs={[['stock', 'Stock levels'], ['movements', 'Movements']] as const} />
 
+      <div id="inventory-panel" role="tabpanel" aria-labelledby={`inventory-tab-${tab}`}>
       <Card padding="none">
         <div className="grid grid-cols-1 gap-3 border-b border-gray-100 p-4 sm:grid-cols-3">
-          <Select value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setPage(1); setMPage(1) }}
+          <Select aria-label="Warehouse" value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setPage(1); setMPage(1) }}
                   placeholder="All warehouses" options={(warehouses ?? []).map((w) => ({ value: String(w.id), label: w.name }))} />
           {tab === 'stock' && (
             <>
-              <Input placeholder="Search product or SKU…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
+              <Input placeholder="Search product or SKU…" aria-label="Search product or SKU" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
               <label className="flex items-center gap-2 text-sm text-gray-700">
-                <input type="checkbox" checked={lowOnly} onChange={(e) => { setLowOnly(e.target.checked); setPage(1) }} />
+                <input type="checkbox" className="h-4 w-4 rounded border-gray-300" checked={lowOnly} onChange={(e) => { setLowOnly(e.target.checked); setPage(1) }} />
                 Low stock only
               </label>
             </>
@@ -176,7 +176,7 @@ export function InventoryPage() {
         {tab === 'stock' ? (
           <>
             <Table columns={stockColumns} data={data?.data ?? []} keyExtractor={(r) => r.product_id} loading={isLoading}
-                   emptyMessage="No stocked products." />
+                   error={error} onRetry={() => refetch()} emptyMessage="No stocked products." />
             {data?.meta && data.meta.total > data.meta.per_page && (
               <div className="border-t p-4"><Pagination page={page} total={data.meta.total} perPage={data.meta.per_page} onChange={setPage} /></div>
             )}
@@ -184,13 +184,14 @@ export function InventoryPage() {
         ) : (
           <>
             <Table columns={movementColumns} data={movements?.data ?? []} keyExtractor={(r) => r.id} loading={mLoading}
-                   emptyMessage="No stock movements yet." />
+                   error={mError} onRetry={() => mRefetch()} emptyMessage="No stock movements yet." />
             {movements?.meta && movements.meta.total > movements.meta.per_page && (
               <div className="border-t p-4"><Pagination page={mPage} total={movements.meta.total} perPage={movements.meta.per_page} onChange={setMPage} /></div>
             )}
           </>
         )}
       </Card>
+      </div>
 
       <StockAction title="Adjust stock" endpoint="/inventory/adjust" fields={adjustFields} open={modal === 'adjust'} onClose={() => setModal(null)} />
       <StockAction title="Transfer stock" endpoint="/inventory/transfer" fields={transferFields} open={modal === 'transfer'} onClose={() => setModal(null)} />

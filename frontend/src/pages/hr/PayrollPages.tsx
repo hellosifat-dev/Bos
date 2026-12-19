@@ -10,6 +10,8 @@ import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { Table, type Column } from '@/components/ui/Table'
+import { ErrorState } from '@/components/ui/ErrorState'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { usePermission } from '@/hooks/usePermission'
 import { getErrorMessage, money } from '@/utils/format'
 
@@ -32,7 +34,7 @@ export function PayrollPage() {
   const { can } = usePermission()
   const [period, setPeriod] = useState(new Date().toLocaleDateString('en-CA').slice(0, 7))
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['payroll'],
     queryFn: () => apiClient.get('/payroll', { params: { per_page: 50 } }).then((r) => r.data.data as Run[]),
   })
@@ -58,13 +60,15 @@ export function PayrollPage() {
         {can('create', 'payroll') && (
           <div className="flex items-end gap-2">
             <div className="w-44"><Input label="Month" type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></div>
-            <Button loading={generate.isPending} onClick={() => generate.mutate()}>Generate payroll</Button>
+            <Button loading={generate.isPending} disabled={!period || generate.isPending} onClick={() => generate.mutate()}>Generate payroll</Button>
           </div>
         )}
       </div>
       <Card padding="none">
         <Table columns={columns} data={data ?? []} keyExtractor={(r) => r.id} loading={isLoading}
-               onRowClick={(r) => navigate(`/app/payroll/${r.id}`)} emptyMessage="No payroll runs yet." />
+               error={error} onRetry={() => refetch()}
+               onRowClick={(r) => navigate(`/app/payroll/${r.id}`)} rowLabel={(r) => `Open payroll for ${monthLabel(r.period)}`}
+               emptyMessage="No payroll runs yet." />
       </Card>
     </div>
   )
@@ -77,8 +81,9 @@ export function PayrollDetailPage() {
   const { can } = usePermission()
   const [edits, setEdits] = useState<Record<number, { bonus?: string; deductions?: string }>>({})
   const [printSlip, setPrintSlip] = useState<Slip | null>(null)
+  const [confirming, setConfirming] = useState<'delete' | 'pay' | null>(null)
 
-  const { data: run, isLoading } = useQuery({
+  const { data: run, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['payroll', id],
     queryFn: () => apiClient.get(`/payroll/${id}`).then((r) => r.data.data as Run),
   })
@@ -94,11 +99,13 @@ export function PayrollDetailPage() {
   })
   const action = useMutation({
     mutationFn: (a: 'approve' | 'pay' | 'delete') => a === 'delete' ? apiClient.delete(`/payroll/${id}`) : apiClient.post(`/payroll/${id}/${a}`),
-    onSuccess: (_r, a) => { toast.success('Payroll updated.'); refresh(); if (a === 'delete') navigate('/app/payroll') },
-    onError: onErr,
+    onSuccess: (_r, a) => { toast.success(a === 'delete' ? 'Payroll deleted.' : 'Payroll updated.'); setConfirming(null); refresh(); if (a === 'delete') navigate('/app/payroll') },
+    // e.g. 422 when the person who generated the run tries to approve or pay it themselves.
+    onError: (e: unknown) => { setConfirming(null); onErr(e) },
   })
 
-  if (isLoading || !run) return <PageSpinner />
+  if (isLoading) return <PageSpinner />
+  if (error || !run) return <ErrorState error={error} title="Could not load this payroll run." onRetry={() => refetch()} retrying={isFetching} />
   const draft = run.status === 'draft' && can('edit', 'payroll')
 
   const columns: Column<Slip>[] = [
@@ -119,15 +126,15 @@ export function PayrollDetailPage() {
     { key: 'actions', header: '', align: 'right', cell: (s) => (
       <div className="flex justify-end gap-1">
         {edits[s.id] && <Button size="sm" loading={saveSlip.isPending} onClick={() => saveSlip.mutate(s)}>Save</Button>}
-        <Button size="sm" variant="ghost" aria-label="Print payslip" onClick={() => { setPrintSlip(s); setTimeout(() => window.print(), 50) }}><Printer className="h-4 w-4" /></Button>
+        <Button size="sm" variant="ghost" aria-label={`Print payslip for ${s.employee?.name ?? 'employee'}`} onClick={() => { setPrintSlip(s); setTimeout(() => window.print(), 50) }}><Printer className="h-4 w-4" /></Button>
       </div>
     ) },
   ]
 
   return (
     <div className="space-y-6">
-      <button onClick={() => navigate('/app/payroll')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
-        <ArrowLeft className="h-4 w-4" /> Back to payroll
+      <button type="button" onClick={() => navigate('/app/payroll')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to payroll
       </button>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -136,14 +143,28 @@ export function PayrollDetailPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant={variant[run.status]}>{run.status}</Badge>
-          {run.status === 'draft' && can('create', 'payroll') && <Button variant="danger" onClick={() => action.mutate('delete')}>Delete</Button>}
-          {run.status === 'draft' && can('approve', 'payroll') && <Button loading={action.isPending} onClick={() => action.mutate('approve')}>Approve</Button>}
-          {run.status === 'approved' && can('approve', 'payroll') && <Button loading={action.isPending} onClick={() => action.mutate('pay')}>Mark as paid</Button>}
+          {run.status === 'draft' && can('create', 'payroll') && <Button variant="danger" disabled={action.isPending} onClick={() => setConfirming('delete')}>Delete</Button>}
+          {run.status === 'draft' && can('approve', 'payroll') && <Button loading={action.isPending && action.variables === 'approve'} disabled={action.isPending} onClick={() => action.mutate('approve')}>Approve</Button>}
+          {run.status === 'approved' && can('approve', 'payroll') && <Button disabled={action.isPending} onClick={() => setConfirming('pay')}>Mark as paid</Button>}
         </div>
       </div>
       <Card padding="none">
         <Table columns={columns} data={run.payslips ?? []} keyExtractor={(s) => s.id} emptyMessage="No eligible employees for this period." />
       </Card>
+
+      <ConfirmDialog
+        open={!!confirming}
+        title={confirming === 'delete' ? `Delete payroll for ${monthLabel(run.period)}?` : `Mark payroll for ${monthLabel(run.period)} as paid?`}
+        confirmLabel={confirming === 'delete' ? 'Delete payroll' : 'Mark as paid'}
+        variant={confirming === 'delete' ? 'danger' : 'primary'}
+        loading={action.isPending}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => confirming && action.mutate(confirming)}
+      >
+        {confirming === 'delete'
+          ? 'This draft payroll run and its payslips will be deleted.'
+          : `Net pay of ${money(run.total_net)} will be recorded as paid. This cannot be undone.`}
+      </ConfirmDialog>
 
       {printSlip && (
         <div className="print-area hidden print:block">

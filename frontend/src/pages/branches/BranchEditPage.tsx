@@ -77,7 +77,7 @@ export default function BranchEditPage() {
       queryClient.invalidateQueries({ queryKey: ['branch', id] })
       navigate('/app/branches')
     },
-    onError: (err: any) => {
+    onError: (err: unknown) => {
       const msg = getErrorMessage(err, 'Failed to update branch')
       toast.error(msg)
     },

@@ -7,6 +7,8 @@ import { authApi } from '@/api/auth'
 import { getErrorMessage } from '@/utils/format'
 import { useAuthStore } from '@/stores/authStore'
 import toast from 'react-hot-toast'
+import { clearSession } from '@/lib/session'
+import { redirectTarget } from '@/utils/redirect'
 
 const OTP_LENGTH = 6
 
@@ -29,13 +31,18 @@ export function OtpVerifyPage() {
     onSuccess: (res) => {
       const d = res.data.data
       if (d?.token && d?.user) {
+        clearSession()
         setAuth(d.user, d.token)
-        navigate('/app/dashboard', { replace: true })
+        navigate(redirectTarget(location), { replace: true })
       } else {
         navigate('/login', { replace: true })
       }
     },
-    onError: (err: unknown) => setError(getErrorMessage(err, 'Invalid OTP. Please try again.')),
+    onError: (err: unknown) => {
+      setError(getErrorMessage(err, 'Invalid OTP. Please try again.'))
+      setDigits(Array(OTP_LENGTH).fill(''))
+      setTimeout(() => inputRefs.current[0]?.focus(), 0)
+    },
   })
 
   const resend = useMutation({
@@ -85,7 +92,7 @@ export function OtpVerifyPage() {
 
       {error && <Alert variant="error" className="mb-5">{error}</Alert>}
 
-      <div className="flex justify-center gap-2 mb-6">
+      <div className="flex justify-center gap-2 mb-6" role="group" aria-label="Verification code">
         {digits.map((d, i) => (
           <input
             key={i}
@@ -97,6 +104,8 @@ export function OtpVerifyPage() {
             onChange={(e) => handleChange(i, e.target.value)}
             onKeyDown={(e) => handleKey(i, e)}
             onPaste={i === 0 ? handlePaste : undefined}
+            aria-label={`Digit ${i + 1} of ${OTP_LENGTH}`}
+            autoComplete={i === 0 ? 'one-time-code' : 'off'}
             className="h-12 w-11 rounded-lg border border-gray-300 text-center text-lg font-semibold shadow-sm
                        focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500
                        disabled:bg-gray-50 disabled:opacity-60"

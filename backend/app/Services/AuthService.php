@@ -60,7 +60,11 @@ class AuthService
             ? User::where('email', $credentials['email'])->first()
             : User::where('phone', $credentials['phone'] ?? null)->first();
 
-        if (!$user || !Hash::check($credentials['password'], $user->password)) {
+        // Always run one bcrypt check so response time does not reveal whether the account exists.
+        $hash  = $user?->password ?? '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
+        $valid = Hash::check($credentials['password'], $hash);
+
+        if (!$user || !$valid) {
             $this->audit->log('auth.login_failed', 'Failed login attempt', null, severity: 'warning');
             throw ValidationException::withMessages(['email' => ['The provided credentials are incorrect.']]);
         }
@@ -92,26 +96,39 @@ class AuthService
 
     public function refresh(User $user): string
     {
-        $user->currentAccessToken()?->delete();
-        return $user->createToken('web', ['*'])->plainTextToken;
+        $current = $user->currentAccessToken();
+        $name    = $current instanceof PersonalAccessToken ? $current->name : 'web';
+        if ($current instanceof PersonalAccessToken) {
+            $current->delete();
+        }
+        return $user->createToken($name, ['*'])->plainTextToken;
     }
 
     // ── OTP ─────────────────────────────────────────────────────────────────
+
+    /** Codes are stored as a keyed hash; the plain code only ever exists in the message. */
+    public static function hashOtp(string $code): string
+    {
+        return hash_hmac('sha256', $code, (string) config('app.key'));
+    }
 
     public function sendOtp(User $user, string $type): void
     {
         $user->otps()->where('type', $type)->where('is_used', false)->update(['is_used' => true]);
 
-        $otp = $user->otps()->create([
-            'otp'        => str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT),
+        $code    = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $minutes = (int) config('bos.otp.expires_in', 10);
+
+        $user->otps()->create([
+            'otp'        => self::hashOtp($code),
             'type'       => $type,
             'identifier' => $type === 'phone_verification' ? $user->phone : $user->email,
-            'expires_at' => now()->addMinutes(15),
+            'expires_at' => now()->addMinutes($minutes),
         ]);
 
         // Delivered through the configured mailer (MAIL_MAILER=log writes it to the log in dev).
         try {
-            Mail::raw("Your BOS verification code is {$otp->otp}. It expires in 15 minutes.", function ($m) use ($user) {
+            Mail::raw("Your BOS verification code is {$code}. It expires in {$minutes} minutes.", function ($m) use ($user) {
                 $m->to($user->email)->subject('Your BOS verification code');
             });
         } catch (\Throwable $e) {
@@ -129,11 +146,17 @@ class AuthService
             ->latest('id')
             ->first();
 
-        if (!$otp || $otp->attempts >= 5) {
+        // Failures are counted across every code of this type in the last hour,
+        // so requesting a fresh code does not hand out a fresh set of guesses.
+        $recentFailures = (int) $user->otps()->where('type', $type)
+            ->where('created_at', '>', now()->subHour())->sum('attempts');
+
+        if (!$otp || $otp->attempts >= (int) config('bos.otp.max_attempts', 5)
+            || $recentFailures >= (int) config('bos.otp.lockout_attempts', 10)) {
             throw ValidationException::withMessages(['code' => ['Invalid or expired code.']]);
         }
 
-        if (!hash_equals($otp->otp, $code)) {
+        if (!hash_equals($otp->otp, self::hashOtp(trim($code)))) {
             $otp->increment('attempts');
             throw ValidationException::withMessages(['code' => ['Invalid or expired code.']]);
         }
@@ -156,11 +179,22 @@ class AuthService
 
     // ── Two-factor (TOTP) ───────────────────────────────────────────────────
 
-    /** Generate a secret; 2FA only becomes active once a code is verified. */
-    public function beginTwoFactor(User $user): array
+    /**
+     * Generate a secret; 2FA only becomes active once a code is verified.
+     * Needs the current password, and refuses while 2FA is on, so a stolen
+     * session cannot silently swap the authenticator.
+     */
+    public function beginTwoFactor(User $user, string $password): array
     {
+        if (!Hash::check($password, $user->password)) {
+            throw ValidationException::withMessages(['password' => ['The password is incorrect.']]);
+        }
+        if ($user->two_factor_enabled) {
+            throw ValidationException::withMessages(['code' => ['Two-factor authentication is already enabled. Disable it first.']]);
+        }
+
         $secret = Totp::generateSecret();
-        $user->update(['two_factor_secret' => encrypt($secret)]);
+        $user->forceFill(['two_factor_secret' => encrypt($secret)])->save();
 
         return [
             'secret' => $secret,
@@ -190,19 +224,23 @@ class AuthService
             return $this->startSession($user);
         }
 
-        $user->update(['two_factor_enabled' => true]);
+        $user->forceFill(['two_factor_enabled' => true])->save();
         $this->audit->log('auth.2fa_enabled', "2FA enabled: {$user->email}", $user, severity: 'warning');
 
         return null;
     }
 
-    public function disableTwoFactor(User $user, string $code): void
+    public function disableTwoFactor(User $user, string $code, string $password): void
     {
+        if (!Hash::check($password, $user->password)) {
+            throw ValidationException::withMessages(['password' => ['The password is incorrect.']]);
+        }
+
         $secret = $this->twoFactorSecret($user);
         if (!$secret || !Totp::verify($secret, $code)) {
             throw ValidationException::withMessages(['code' => ['Invalid authentication code.']]);
         }
-        $user->update(['two_factor_enabled' => false, 'two_factor_secret' => null]);
+        $user->forceFill(['two_factor_enabled' => false, 'two_factor_secret' => null])->save();
         $this->audit->log('auth.2fa_disabled', "2FA disabled: {$user->email}", $user, severity: 'warning');
     }
 

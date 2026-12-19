@@ -94,6 +94,18 @@ class InventoryService
         }
 
         DB::transaction(function () use ($product, $from, $to, $quantity, $note) {
+            // Lock both stock rows in a fixed order (lowest warehouse id first) so
+            // an A->B and a B->A transfer running together cannot deadlock.
+            $ids = collect([$from->id, $to->id])->sort()->values();
+            foreach ($ids as $warehouseId) {
+                Stock::withoutGlobalScopes()->firstOrCreate(
+                    ['product_id' => $product->id, 'warehouse_id' => $warehouseId],
+                    ['tenant_id' => $product->tenant_id, 'business_id' => $product->business_id, 'quantity' => 0],
+                );
+            }
+            Stock::withoutGlobalScopes()->where('product_id', $product->id)
+                ->whereIn('warehouse_id', $ids)->orderBy('warehouse_id')->lockForUpdate()->get();
+
             $this->move($product, $from, -$quantity, 'transfer_out', null, $note ?? "Transfer to {$to->name}");
             $this->move($product, $to, $quantity, 'transfer_in', null, $note ?? "Transfer from {$from->name}");
         });

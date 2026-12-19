@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\LeaveRequest;
 use App\Services\AuditService;
+use App\Support\BusinessScope;
 use App\Services\HrService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +19,7 @@ class LeaveController extends Controller
     public function index(Request $request): JsonResponse
     {
         $page = LeaveRequest::with(['employee:id,name,employee_code', 'reviewer:id,first_name,last_name'])
+            ->when(!$this->isApprover($request), fn ($q) => $q->whereIn('employee_id', $this->ownEmployeeIds($request)))
             ->when($request->query('status'), fn ($q, $v) => $q->where('status', $v))
             ->when($request->query('employee_id'), fn ($q, $v) => $q->where('employee_id', $v))
             ->when($request->query('type'), fn ($q, $v) => $q->where('type', $v))
@@ -41,6 +43,11 @@ class LeaveController extends Controller
             'reason'      => 'nullable|string',
         ]);
 
+        // Staff without approval rights can only ask for leave for themselves.
+        if (!$this->isApprover($request) && !in_array((int) $data['employee_id'], $this->ownEmployeeIds($request), true)) {
+            throw ValidationException::withMessages(['employee_id' => ['You can only request leave for yourself.']]);
+        }
+
         $leave = $this->hr->requestLeave(app('current_business'), $data);
         $this->audit->record('create', 'leave', $leave->id, null, $data);
 
@@ -60,15 +67,24 @@ class LeaveController extends Controller
     private function review(Request $request, string $id, bool $approve): JsonResponse
     {
         $note  = $request->validate(['note' => 'nullable|string|max:255'])['note'] ?? null;
-        $leave = $this->hr->review(LeaveRequest::findOrFail($id), $approve, $note);
+        $leave = LeaveRequest::findOrFail($id);
+
+        if (in_array((int) $leave->employee_id, $this->ownEmployeeIds($request), true) && !BusinessScope::isOwner($request->user())) {
+            throw ValidationException::withMessages(['status' => ['You cannot review your own leave request.']]);
+        }
+
+        $leave = $this->hr->review($leave, $approve, $note);
         $this->audit->record($approve ? 'approve' : 'reject', 'leave', $leave->id);
 
         return response()->json(['success' => true, 'message' => $approve ? 'Leave approved.' : 'Leave rejected.', 'data' => $leave]);
     }
 
-    public function destroy(string $id): JsonResponse
+    public function destroy(Request $request, string $id): JsonResponse
     {
         $leave = LeaveRequest::findOrFail($id);
+        if (!$this->isApprover($request) && !in_array((int) $leave->employee_id, $this->ownEmployeeIds($request), true)) {
+            abort(403, 'You can only withdraw your own leave requests.');
+        }
         if ($leave->status !== 'pending') {
             throw ValidationException::withMessages(['status' => ['Only pending requests can be withdrawn.']]);
         }
@@ -76,5 +92,16 @@ class LeaveController extends Controller
         $this->audit->record('delete', 'leave', $leave->id);
 
         return response()->json(['success' => true, 'message' => 'Leave request withdrawn.']);
+    }
+
+    private function isApprover(Request $request): bool
+    {
+        return BusinessScope::can($request->user(), 'leave.approve');
+    }
+
+    /** Employee records linked to the signed-in user in this business. */
+    private function ownEmployeeIds(Request $request): array
+    {
+        return \App\Models\Employee::where('user_id', $request->user()->id)->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 }

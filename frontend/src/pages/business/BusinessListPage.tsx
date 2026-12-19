@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation } from '@tanstack/react-query'
 import { Plus, Building2, CheckCircle2, Settings } from 'lucide-react'
 import { Button }  from '@/components/ui/Button'
 import { Badge }   from '@/components/ui/Badge'
@@ -10,6 +10,8 @@ import { Alert }   from '@/components/ui/Alert'
 import { getErrorMessage } from '@/utils/format'
 import { businessApi } from '@/api/business'
 import { useAuthStore } from '@/stores/authStore'
+import { usePermission } from '@/hooks/usePermission'
+import { switchBusinessContext } from '@/lib/session'
 import type { Business } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -22,20 +24,20 @@ const statusVariant: Record<string, 'success' | 'warning' | 'danger' | 'default'
 
 export function BusinessListPage() {
   const navigate       = useNavigate()
-  const qc             = useQueryClient()
-  const { setBusiness, currentBusiness } = useAuthStore()
+  const currentBusiness = useAuthStore((s) => s.currentBusiness)
+  const user           = useAuthStore((s) => s.user)
+  const { can }        = usePermission()
   const [switchTarget, setSwitchTarget] = useState<Business | null>(null)
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['businesses'],
-    queryFn:  () => businessApi.list().then((r) => r.data.data),
+    queryFn:  () => businessApi.list({ per_page: 100 }).then((r) => r.data.data),
   })
 
   const switchMutation = useMutation({
     mutationFn: (id: string) => businessApi.switch(id),
     onSuccess: (res) => {
-      setBusiness(res.data.data.business, res.data.data.permissions)
-      qc.clear()
+      switchBusinessContext(res.data.data.business, res.data.data.permissions)
       setSwitchTarget(null)
       toast.success(`Switched to ${res.data.data.business.name}`)
       navigate('/app/dashboard')
@@ -44,6 +46,11 @@ export function BusinessListPage() {
   })
 
   const businesses: Business[] = data ?? []
+
+  // Owner, or businesses.edit in the active business (store permissions only cover the active one).
+  const canEditBusiness = (biz: Business) =>
+    (!!user && String(biz.owner_id ?? biz.owner?.id ?? '') === String(user.id))
+    || (String(biz.id) === String(currentBusiness?.id) && can('businesses.edit'))
 
   return (
     <div className="space-y-6">
@@ -85,7 +92,7 @@ export function BusinessListPage() {
             >
               {currentBusiness?.id === biz.id && (
                 <div className="absolute top-3 right-3">
-                  <CheckCircle2 className="h-5 w-5 text-green-500" />
+                  <CheckCircle2 className="h-5 w-5 text-green-500" aria-label="Current business" />
                 </div>
               )}
               <div className="flex items-start gap-4">
@@ -123,14 +130,17 @@ export function BusinessListPage() {
                     Switch
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Settings className="h-4 w-4" />}
-                  onClick={() => navigate(`/app/businesses/${biz.id}/settings`)}
-                >
-                  Settings
-                </Button>
+                {canEditBusiness(biz) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Settings className="h-4 w-4" />}
+                    onClick={() => navigate(`/app/businesses/${biz.id}/settings`)}
+                    aria-label={`Settings for ${biz.name}`}
+                  >
+                    Settings
+                  </Button>
+                )}
               </div>
             </div>
           ))}

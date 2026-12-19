@@ -20,6 +20,8 @@ class UserResource extends JsonResource
             'two_factor_enabled' => (bool) $this->two_factor_enabled,
             'last_login_at'      => $this->last_login_at,
             'roles'              => RoleResource::collection($this->whenLoaded('roles')),
+            // The branch of the user's role in the loaded business (null = whole business).
+            'branch_id'          => $this->whenLoaded('roles', fn () => $this->roles->first()?->pivot?->branch_id),
             'tenants'            => $this->whenLoaded('tenants', fn () => $this->tenants->map(fn ($t) => [
                 'id'         => $t->id,
                 'name'       => $t->name,

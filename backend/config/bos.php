@@ -33,52 +33,15 @@ return [
     |--------------------------------------------------------------------------
     | Subscription Plans
     |--------------------------------------------------------------------------
+    | Keys match tenants.plan. These limits are copied onto the tenant when it
+    | is created or changes plan, and enforced when businesses, branches and
+    | users are added. -1 means unlimited.
     */
     'plans' => [
-        'starter' => [
-            'name'           => 'Starter',
-            'price'          => 0,
-            'billing_cycle'  => 'monthly',
-            'user_limit'     => 5,
-            'branch_limit'   => 1,
-            'storage_gb'     => 2,
-            'features'       => ['products', 'inventory', 'orders', 'customers', 'pos', 'basic_reports'],
-        ],
-        'business' => [
-            'name'           => 'Business',
-            'price'          => 29,
-            'billing_cycle'  => 'monthly',
-            'user_limit'     => 25,
-            'branch_limit'   => 3,
-            'storage_gb'     => 20,
-            'features'       => [
-                'products', 'inventory', 'orders', 'customers', 'pos', 'reports',
-                'employees', 'payroll', 'expenses', 'accounting', 'website', 'crm',
-            ],
-        ],
-        'professional' => [
-            'name'           => 'Professional',
-            'price'          => 79,
-            'billing_cycle'  => 'monthly',
-            'user_limit'     => 100,
-            'branch_limit'   => 10,
-            'storage_gb'     => 100,
-            'features'       => [
-                'products', 'inventory', 'orders', 'customers', 'pos', 'reports', 'analytics',
-                'employees', 'payroll', 'expenses', 'accounting', 'website', 'crm',
-                'marketing', 'loyalty', 'b2b', 'wholesale', 'purchasing', 'warehouses',
-                'support', 'integrations', 'api',
-            ],
-        ],
-        'enterprise' => [
-            'name'           => 'Enterprise',
-            'price'          => null, // custom
-            'billing_cycle'  => 'custom',
-            'user_limit'     => -1, // unlimited
-            'branch_limit'   => -1,
-            'storage_gb'     => -1,
-            'features'       => ['*'], // all features
-        ],
+        'free'         => ['name' => 'Free',         'max_businesses' => 1,  'max_branches_per_business' => 3,  'max_users' => 10],
+        'starter'      => ['name' => 'Starter',      'max_businesses' => 3,  'max_branches_per_business' => 5,  'max_users' => 25],
+        'professional' => ['name' => 'Professional', 'max_businesses' => 10, 'max_branches_per_business' => 15, 'max_users' => 100],
+        'enterprise'   => ['name' => 'Enterprise',   'max_businesses' => -1, 'max_branches_per_business' => -1, 'max_users' => -1],
     ],
 
     /*
@@ -132,6 +95,7 @@ return [
         'corporate'     => 'Corporate Organization',
         'multi_branch'  => 'Multi-Branch Business',
         'subscription'  => 'Subscription-based Business',
+        'other'         => 'Other',
     ],
 
     /*
@@ -147,23 +111,16 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | OTP Configuration
+    | One-time codes
     |--------------------------------------------------------------------------
+    | Codes are stored hashed. max_attempts applies per code; lockout_attempts
+    | counts failures across all codes of one type in the last hour, so asking
+    | for a new code does not reset the guess budget.
     */
     'otp' => [
-        'length'     => 6,
-        'expires_in' => 10, // minutes
-        'max_attempts' => 5,
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Session Configuration
-    |--------------------------------------------------------------------------
-    */
-    'session' => [
-        'token_expires_in' => 60 * 24 * 30, // 30 days in minutes
-        'refresh_threshold' => 60 * 24 * 7,  // refresh if less than 7 days
+        'expires_in'       => (int) env('BOS_OTP_EXPIRES_IN', 10), // minutes
+        'max_attempts'     => 5,
+        'lockout_attempts' => 10,
     ],
 
 ];

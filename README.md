@@ -20,7 +20,7 @@ A multi-tenant, multi-branch SaaS platform for managing every part of a business
 
 ```
 bos/
-├── backend/          # Laravel 11 API
+├── backend/          # Laravel 12 API
 │   ├── app/
 │   │   ├── Http/Controllers/Api/V1/
 │   │   ├── Http/Middleware/
@@ -63,7 +63,7 @@ php artisan key:generate
 
 # Configure PostgreSQL in .env, then:
 php artisan migrate
-php artisan db:seed        # Seeds permissions + 11 system roles
+php artisan db:seed        # Seeds permissions + 11 system roles (super_admin is never assignable)
 
 php artisan serve          # Runs on http://localhost:8000
 
@@ -76,6 +76,7 @@ php vendor/bin/phpunit     # Feature tests (in-memory SQLite)
 cd frontend
 npm install
 npm run dev                # Runs on http://localhost:5173
+npm test                   # Unit tests (Vitest)
 ```
 
 The Vite dev server proxies `/api` → `http://localhost:8000`.
@@ -85,7 +86,7 @@ The Vite dev server proxies `/api` → `http://localhost:8000`.
 ## Architecture
 
 ### Multi-Tenancy
-Every business table has a `tenant_id` column. The `TenantMiddleware` reads the `X-Tenant-ID` request header, validates the tenant is active, and confirms the authenticated user belongs to it. All queries use the `scopeForTenant()` model scope.
+Every business table has a `tenant_id` column. The `TenantMiddleware` reads the `X-Tenant-ID` request header, validates the tenant is active, and confirms the authenticated user belongs to it. Business data is isolated by the `BusinessScoped` trait (see below), and every ID sent in a request (role, branch, department, manager) is validated against the current business.
 
 ### Authentication
 - Registering creates the user **and** their tenant (organisation); an email OTP activates the account
@@ -93,12 +94,17 @@ Every business table has a `tenant_id` column. The `TenantMiddleware` reads the 
 - Sanctum token-based auth (not session/cookie); `POST /auth/refresh` rotates the token
 - 2FA is TOTP (RFC 6238). A 2FA login returns a limited `2fa-pending` token that is only accepted by `POST /auth/2fa/verify`
 - Password reset uses Laravel's broker; the emailed link opens `/reset-password?token=…&email=…` in the SPA
-- Tokens stored in `localStorage`; attached via Axios request interceptor
-- 401 responses trigger automatic token refresh with queued request retry
-- Optional: OTP verification + TOTP two-factor authentication
+- Tokens expire after `SANCTUM_TOKEN_EXPIRATION` minutes (default 7 days); expired tokens are pruned daily
+- Tokens stored in `localStorage`; any 401 signs the SPA out and returns to the login page
+- Suspending a user, or changing their password, ends their sessions at once
+- One-time codes are stored as HMAC hashes, expire after `BOS_OTP_EXPIRES_IN` minutes, allow 5 guesses per code and 10 per hour per account
+- Enabling or disabling 2FA needs the current password
+
+### Rate limits
+Login, registration, code checks and mail-sending endpoints are throttled per IP **and** per account; the rest of the API allows 240 requests a minute per user. Limited requests get `429` with a `Retry-After` header and a `retry_after` field. Use a shared cache store (redis/database) when running several app servers.
 
 ### RBAC
-Permissions are stored as `module.action` slugs (e.g. `branches.create`). Roles are assigned at business or branch scope; business owners and tenant owners implicitly hold every permission. Business-scoped routes are guarded with `permission:<action>,<module>` middleware. `PermissionService::userCan()` checks the user's roles against the required permission for the given scope. The frontend `usePermission` hook mirrors this with wildcard `*` support.
+Permissions are stored as `module.action` slugs (e.g. `branches.create`). Roles are assigned at business or branch scope; business owners and tenant owners implicitly hold every permission. Business-scoped routes are guarded with `permission:<action>,<module>` middleware; changing a business itself needs `businesses.edit` (deleting it, `businesses.delete`) unless you own it. Nobody can grant a permission they do not hold, so a user manager cannot create or assign a role stronger than their own. Salary fields need `salary.view` / `salary.edit`; financial reports need `accounting.view`. `PermissionService::userCan()` checks the user's roles against the required permission for the given scope. The frontend `usePermission` hook mirrors this with wildcard `*` support.
 
 ### Business-scoped modules (Phases 2–5)
 Operational models use the `BusinessScoped` trait: when `BusinessMiddleware` has resolved the
@@ -120,7 +126,14 @@ business, and these events post balanced journal entries automatically:
 | Expense approved | Expense account | Cash / Bank / Payable |
 
 ### Multi-Branch
-`Tenant → Business → Branch` hierarchy. The `X-Business-ID` and `X-Branch-ID` headers scope API calls. The Zustand store tracks the current business and branch, and Axios automatically attaches the headers.
+`Tenant → Business → Branch` hierarchy. `X-Business-ID` scopes API calls; `X-Branch-ID` is optional and only tags audit-log entries (it is ignored unless it names a branch of the current business). Each business has exactly one headquarters branch. The Zustand store tracks the current business and branch, and Axios attaches the headers.
+
+### Checks on money
+- Order, payment, return and cancel run under a row lock, so two clicks cannot double-deduct stock or overpay.
+- An order-level discount is spread across lines before tax is calculated.
+- Cancelling a draft that took a deposit refunds it and posts the refund.
+- Whoever enters an expense or generates a payroll run cannot approve it (the owner excepted).
+- Payroll is prorated for people who join or leave mid-month.
 
 ---
 
@@ -136,9 +149,9 @@ POST   /api/v1/auth/reset-password
 POST   /api/v1/auth/send-otp            (email_verification | phone_verification)
 POST   /api/v1/auth/verify-otp          (returns a token once the email is verified)
 POST   /api/v1/auth/refresh
-POST   /api/v1/auth/2fa/enable          (returns TOTP secret + otpauth URL)
+POST   /api/v1/auth/2fa/enable          {password} (returns TOTP secret + otpauth URL)
 POST   /api/v1/auth/2fa/verify          (activates 2FA, or completes a 2FA login challenge)
-POST   /api/v1/auth/2fa/disable
+POST   /api/v1/auth/2fa/disable         {code, password}
 GET    /api/v1/auth/sessions
 DELETE /api/v1/auth/sessions/{id}
 GET    /api/v1/dashboard/stats          [X-Business-ID required]
@@ -146,7 +159,8 @@ GET    /api/v1/dashboard/stats          [X-Business-ID required]
 GET    /api/v1/businesses
 POST   /api/v1/businesses
 GET    /api/v1/businesses/{id}
-PUT    /api/v1/businesses/{id}
+PUT    /api/v1/businesses/{id}          (owner or businesses.edit)
+DELETE /api/v1/businesses/{id}          (owner or businesses.delete)
 POST   /api/v1/businesses/{id}/switch
 
 GET    /api/v1/branches         [X-Business-ID required]
@@ -157,7 +171,7 @@ DELETE /api/v1/branches/{id}
 
 GET    /api/v1/users
 POST   /api/v1/users
-PUT    /api/v1/users/{id}
+PUT    /api/v1/users/{id}               (accepts role_id, branch_id)
 DELETE /api/v1/users/{id}
 POST   /api/v1/users/{id}/roles
 DELETE /api/v1/users/{id}/roles

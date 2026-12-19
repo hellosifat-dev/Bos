@@ -1,9 +1,11 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useParams } from 'react-router-dom'
 import { AuthLayout }  from '@/components/layout/AuthLayout'
 import { AppLayout }   from '@/components/layout/AppLayout'
-import { PrivateRoute } from './PrivateRoute'
+import { AuthGate, PrivateRoute } from './PrivateRoute'
 import { PageSpinner }  from '@/components/ui/Spinner'
+import { RouteError } from '@/components/errors/RouteError'
+import { NotFoundPage, StandaloneNotFound } from '@/components/errors/NotFoundPage'
 
 // ─── Auth pages (small, no lazy needed) ────────────────────────────────────
 import { LoginPage }          from '@/pages/auth/LoginPage'
@@ -17,6 +19,7 @@ import { ResetPasswordPage }   from '@/pages/auth/ResetPasswordPage'
 const DashboardPage         = lazy(() => import('@/pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })))
 const BusinessListPage      = lazy(() => import('@/pages/business/BusinessListPage').then((m) => ({ default: m.BusinessListPage })))
 const BusinessCreatePage    = lazy(() => import('@/pages/business/BusinessCreatePage').then((m) => ({ default: m.BusinessCreatePage })))
+const BusinessSettingsPage  = lazy(() => import('@/pages/business/BusinessSettingsPage').then((m) => ({ default: m.BusinessSettingsPage })))
 const BranchListPage        = lazy(() => import('@/pages/branches/BranchListPage').then((m) => ({ default: m.BranchListPage })))
 const BranchCreatePage      = lazy(() => import('@/pages/branches/BranchCreatePage').then((m) => ({ default: m.BranchCreatePage })))
 const BranchEditPage        = lazy(() => import('@/pages/branches/BranchEditPage'))
@@ -74,6 +77,7 @@ export const router = createBrowserRouter([
   // ── Public auth routes ────────────────────────────────────────────────────
   {
     element: <AuthLayout />,
+    errorElement: <RouteError />,
     children: [
       { path: '/login',           element: <LoginPage /> },
       { path: '/register',        element: <RegisterPage /> },
@@ -88,11 +92,17 @@ export const router = createBrowserRouter([
   {
     path: '/app',
     element: (
-      <PrivateRoute>
+      <AuthGate>
         <AppLayout />
-      </PrivateRoute>
+      </AuthGate>
     ),
+    // Errors outside the page area (e.g. the layout itself) replace the whole screen.
+    errorElement: <RouteError />,
     children: [
+      {
+      // Pathless layout route: page errors and failed lazy chunks render inside the app shell.
+      errorElement: <RouteError />,
+      children: [
       { index: true, element: <Navigate to="/app/dashboard" replace /> },
 
       {
@@ -108,6 +118,11 @@ export const router = createBrowserRouter([
       {
         path: 'businesses/new',
         element: <Wrap><BusinessCreatePage /></Wrap>,
+      },
+      {
+        // Access (owner or businesses.edit) is checked on the page and enforced by the API.
+        path: 'businesses/:id/settings',
+        element: <Wrap><BusinessSettingsPage /></Wrap>,
       },
 
       // Branches (scoped to current business via store)
@@ -153,6 +168,9 @@ export const router = createBrowserRouter([
           </PrivateRoute>
         ),
       },
+      // Older links: user detail / role pages are covered by the edit page.
+      { path: 'users/:id',       element: <RedirectToUserEdit /> },
+      { path: 'users/:id/roles', element: <RedirectToUserEdit /> },
       {
         path: 'users/:id/edit',
         element: (
@@ -240,10 +258,19 @@ export const router = createBrowserRouter([
           </PrivateRoute>
         ),
       },
+
+      { path: '*', element: <NotFoundPage /> },
+      ],
+      },
     ],
   },
 
   // ── Root redirect ─────────────────────────────────────────────────────────
-  { path: '/',  element: <Navigate to="/app/dashboard" replace /> },
-  { path: '*',  element: <Navigate to="/app/dashboard" replace /> },
+  { path: '/',  element: <Navigate to="/app/dashboard" replace />, errorElement: <RouteError /> },
+  { path: '*',  element: <StandaloneNotFound /> },
 ])
+
+function RedirectToUserEdit() {
+  const { id } = useParams()
+  return <Navigate to={`/app/users/${id}/edit`} replace />
+}

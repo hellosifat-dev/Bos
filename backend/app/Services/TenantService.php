@@ -24,9 +24,7 @@ class TenantService
             'status' => 'trial',
             'plan' => 'free',
             'trial_ends_at' => now()->addDays(14),
-            'max_businesses' => 1,
-            'max_branches_per_business' => 3,
-            'max_users' => 10,
+            ...$this->limitsFor('free'),
             'timezone' => $data['timezone'] ?? 'UTC',
             'currency' => $data['currency'] ?? 'USD',
             'owner_id' => $owner->id,
@@ -105,12 +103,10 @@ class TenantService
 
     public function upgradePlan(Tenant $tenant, string $plan): Tenant
     {
-        $limits = match ($plan) {
-            'starter' => ['max_businesses' => 3, 'max_branches_per_business' => 5, 'max_users' => 25],
-            'professional' => ['max_businesses' => 10, 'max_branches_per_business' => 15, 'max_users' => 100],
-            'enterprise' => ['max_businesses' => -1, 'max_branches_per_business' => -1, 'max_users' => -1],
-            default => ['max_businesses' => 1, 'max_branches_per_business' => 3, 'max_users' => 10],
-        };
+        if (!array_key_exists($plan, config('bos.plans'))) {
+            throw ValidationException::withMessages(['plan' => ["Unknown plan: {$plan}."]]);
+        }
+        $limits = $this->limitsFor($plan);
 
         $tenant->update([
             'plan' => $plan,
@@ -120,6 +116,18 @@ class TenantService
         ]);
 
         return $tenant;
+    }
+
+    /** Plan limits from config/bos.php, the single source for them. */
+    private function limitsFor(string $plan): array
+    {
+        $p = config("bos.plans.{$plan}") ?? config('bos.plans.free');
+
+        return [
+            'max_businesses'            => $p['max_businesses'],
+            'max_branches_per_business' => $p['max_branches_per_business'],
+            'max_users'                 => $p['max_users'],
+        ];
     }
 
     private function generateSlug(string $name, ?int $excludeId = null): string

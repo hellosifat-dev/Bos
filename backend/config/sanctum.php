@@ -42,7 +42,8 @@ return [
     | "expires_at" attribute, but first-party sessions are not affected.
     |
     */
-    'expiration' => env('SANCTUM_TOKEN_EXPIRATION', null),
+    // Minutes a login token stays valid (default 7 days). The SPA logs out on 401.
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION', 10080) ?: null,
 
     /*
     |--------------------------------------------------------------------------

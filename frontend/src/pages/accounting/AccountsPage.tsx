@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -7,7 +7,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
-import { PageSpinner } from '@/components/ui/Spinner'
+import { Spinner } from '@/components/ui/Spinner'
+import { ErrorState } from '@/components/ui/ErrorState'
 import { Table, type Column } from '@/components/ui/Table'
 import { ResourcePage } from '@/components/resource/ResourcePage'
 import { formatDate, money } from '@/utils/format'
@@ -41,7 +42,7 @@ export function AccountsPage() {
       ]}
       canDelete={(a) => !a.system_key}
       rowActions={(a) => (
-        <Button variant="ghost" size="sm" aria-label="Ledger" onClick={(e) => { e.stopPropagation(); navigate(`/app/accounts/${a.id}/ledger`) }}>
+        <Button variant="ghost" size="sm" aria-label={`Ledger for ${a.code} ${a.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/app/accounts/${a.id}/ledger`) }}>
           <BookOpen className="h-4 w-4" />
         </Button>
       )}
@@ -56,12 +57,14 @@ export function LedgerPage() {
   const navigate = useNavigate()
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['ledger', id, from, to],
     queryFn: () => apiClient.get(`/accounts/${id}/ledger`, { params: { from: from || undefined, to: to || undefined } })
       .then((r) => r.data.data as { account: AccountRow; opening_balance: number; closing_balance: number; lines: LedgerLine[] }),
+    // Keep the previous result (and the date inputs) on screen while a new range loads.
+    placeholderData: keepPreviousData,
+    enabled: !!id,
   })
-  if (isLoading || !data) return <PageSpinner />
 
   const columns: Column<LedgerLine>[] = [
     { key: 'date', header: 'Date', cell: (l) => formatDate(l.date) },
@@ -74,22 +77,28 @@ export function LedgerPage() {
 
   return (
     <div className="space-y-6">
-      <button onClick={() => navigate('/app/accounts')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
-        <ArrowLeft className="h-4 w-4" /> Chart of accounts
+      <button type="button" onClick={() => navigate('/app/accounts')} className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Chart of accounts
       </button>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">{data.account.code} · {data.account.name}</h1>
-          <p className="text-sm text-gray-500">Opening {money(data.opening_balance)} · Closing {money(data.closing_balance)}</p>
+          <h1 className="text-2xl font-bold text-gray-900">{data ? `${data.account.code} · ${data.account.name}` : 'Ledger'}</h1>
+          {data && <p className="text-sm text-gray-500">Opening {money(data.opening_balance)} · Closing {money(data.closing_balance)}</p>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-end gap-2">
+          {isFetching && !isLoading && <Spinner size="sm" className="mb-2" />}
           <div className="w-40"><Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="w-40"><Input label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         </div>
       </div>
-      <Card padding="none">
-        <Table columns={columns} data={data.lines} keyExtractor={(l) => l.id} emptyMessage="No entries in this period." />
-      </Card>
+      {error && !data ? (
+        <ErrorState error={error} title="Could not load the ledger." onRetry={() => refetch()} retrying={isFetching} />
+      ) : (
+        <Card padding="none">
+          <Table columns={columns} data={data?.lines ?? []} keyExtractor={(l) => l.id} loading={isLoading}
+                 error={error} onRetry={() => refetch()} emptyMessage="No entries in this period." />
+        </Card>
+      )}
     </div>
   )
 }

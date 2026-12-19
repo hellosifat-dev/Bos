@@ -32,6 +32,10 @@ class PayrollController extends Controller
         $run = PayrollRun::with(['payslips.employee:id,name,employee_code,department_id,designation_id,bank_account', 'payslips.employee.department:id,name', 'payslips.employee.designation:id,name'])
             ->findOrFail($id);
 
+        if (!\App\Support\BusinessScope::can(request()->user(), 'salary.view')) {
+            $run->payslips->each(fn ($s) => $s->employee?->makeHidden('bank_account'));
+        }
+
         return response()->json(['success' => true, 'data' => $run]);
     }
 

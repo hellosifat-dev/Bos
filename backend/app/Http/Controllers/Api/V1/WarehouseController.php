@@ -29,13 +29,13 @@ class WarehouseController extends CrudController
     protected function afterSave(Model $record, array $data, Request $request): void
     {
         if (!empty($data['is_default'])) {
-            Warehouse::where('id', '!=', $record->id)->update(['is_default' => false]);
+            Warehouse::where('business_id', $record->business_id)->where('id', '!=', $record->id)->update(['is_default' => false]);
         }
     }
 
-    protected function present(Model $record): array
+    protected function query(Request $request): \Illuminate\Database\Eloquent\Builder
     {
-        return $record->loadSum('stocks as stock_quantity', 'quantity')->toArray();
+        return parent::query($request)->withSum('stocks as stock_quantity', 'quantity');
     }
 
     protected function beforeDelete(Model $record): ?string

@@ -178,7 +178,9 @@ class AuthController extends Controller
 
     public function enable2FA(Request $request): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => $this->auth->beginTwoFactor($request->user())]);
+        $data = $request->validate(['password' => 'required|string']);
+
+        return response()->json(['success' => true, 'data' => $this->auth->beginTwoFactor($request->user(), $data['password'])]);
     }
 
     public function verify2FA(Request $request): JsonResponse
@@ -196,8 +198,8 @@ class AuthController extends Controller
 
     public function disable2FA(Request $request): JsonResponse
     {
-        $data = $request->validate(['code' => 'required|string']);
-        $this->auth->disableTwoFactor($request->user(), $data['code']);
+        $data = $request->validate(['code' => 'required|string', 'password' => 'required|string']);
+        $this->auth->disableTwoFactor($request->user(), $data['code'], $data['password']);
 
         return response()->json(['success' => true, 'message' => 'Two-factor authentication disabled.']);
     }

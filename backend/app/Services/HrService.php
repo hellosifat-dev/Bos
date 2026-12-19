@@ -19,7 +19,7 @@ class HrService
 
     public function weekendDays(Business $business): array
     {
-        return $business->settings['weekend_days'] ?? config('bos.weekend_days', [0, 6]);
+        return array_map('intval', $business->settings['weekend_days'] ?? config('bos.weekend_days', [0, 6]));
     }
 
     /** Working days between two dates (inclusive), excluding the weekend. */
@@ -58,11 +58,12 @@ class HrService
 
     public function review(LeaveRequest $leave, bool $approve, ?string $note = null): LeaveRequest
     {
-        if ($leave->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => ['This request has already been reviewed.']]);
-        }
-
         return DB::transaction(function () use ($leave, $approve, $note) {
+            $leave = LeaveRequest::whereKey($leave->id)->lockForUpdate()->firstOrFail();
+            if ($leave->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => ['This request has already been reviewed.']]);
+            }
+
             $leave->update([
                 'status'      => $approve ? 'approved' : 'rejected',
                 'reviewed_by' => auth()->id(),
@@ -106,6 +107,7 @@ class HrService
                 'period_end'   => $end->toDateString(),
                 'working_days' => $this->workingDays($business, $start->toDateString(), $end->toDateString()),
                 'status'       => 'draft',
+                'created_by'   => auth()->id(),
             ]);
 
             $employees = Employee::where('status', '!=', 'inactive')
@@ -137,16 +139,24 @@ class HrService
         $present = $records->whereIn('status', ['present', 'late'])->count() + 0.5 * $records->where('status', 'half_day')->count();
         $absent  = $records->where('status', 'absent')->count() + 0.5 * $records->where('status', 'half_day')->count();
 
+        // Someone who joined or left during the month is paid for the working
+        // days they were employed, not the whole month.
+        $from     = max($run->period_start->toDateString(), $employee->join_date->toDateString());
+        $to       = $employee->terminated_at ? min($run->period_end->toDateString(), $employee->terminated_at->toDateString()) : $run->period_end->toDateString();
+        $eligible = $from > $to ? 0 : $this->workingDays($run->business, $from, $to);
+        $share    = $run->working_days > 0 ? min($eligible / $run->working_days, 1) : 0;
+
         $slip = new Payslip([
             'employee_id'       => $employee->id,
-            'working_days'      => $run->working_days,
+            'working_days'      => $eligible,
             'present_days'      => $present,
             'absent_days'       => $absent,
             'unpaid_leave_days' => $unpaidLeaveDays,
-            'basic'             => (float) $employee->basic_salary,
-            'allowances'        => (float) $employee->allowances,
-            'deductions'        => (float) $employee->deductions,
+            'basic'             => round((float) $employee->basic_salary * $share, 2),
+            'allowances'        => round((float) $employee->allowances * $share, 2),
+            'deductions'        => round((float) $employee->deductions * $share, 2),
             'bonus'             => 0,
+            'note'              => $share < 1 ? "Prorated: {$eligible} of {$run->working_days} working days" : null,
         ]);
         $this->calculate($slip, $run);
         $run->payslips()->save($slip);
@@ -163,8 +173,10 @@ class HrService
 
     private function calculate(Payslip $slip, PayrollRun $run): void
     {
-        $dayRate = $run->working_days > 0 ? (float) $slip->basic / $run->working_days : 0;
-        $missed  = min((float) $slip->absent_days + (float) $slip->unpaid_leave_days, (float) $run->working_days);
+        // basic is already prorated to the days this employee could work.
+        $days    = (float) ($slip->working_days ?? $run->working_days);
+        $dayRate = $days > 0 ? (float) $slip->basic / $days : 0;
+        $missed  = min((float) $slip->absent_days + (float) $slip->unpaid_leave_days, $days);
 
         $slip->absence_deduction = round($dayRate * $missed, 2);
         $slip->gross = round((float) $slip->basic + (float) $slip->allowances + (float) $slip->bonus, 2);
@@ -195,21 +207,33 @@ class HrService
         ]);
     }
 
+    /**
+     * Maker-checker: whoever generated the run cannot approve it, unless they
+     * own the business (a one-person shop still has to be able to pay).
+     */
     public function approve(PayrollRun $run): PayrollRun
     {
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => ['Payroll is not a draft.']]);
-        }
-        $run->update(['status' => 'approved', 'approved_by' => auth()->id(), 'approved_at' => now()]);
-        return $run;
+        return DB::transaction(function () use ($run) {
+            $run = PayrollRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            if ($run->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => ['Payroll is not a draft.']]);
+            }
+            if ($run->created_by && (int) $run->created_by === (int) auth()->id() && !\App\Support\BusinessScope::isOwner(auth()->user(), $run->business)) {
+                throw ValidationException::withMessages(['status' => ['Payroll must be approved by someone other than the person who generated it.']]);
+            }
+            $run->update(['status' => 'approved', 'approved_by' => auth()->id(), 'approved_at' => now()]);
+            return $run;
+        });
     }
 
     public function markPaid(PayrollRun $run): PayrollRun
     {
-        if ($run->status !== 'approved') {
-            throw ValidationException::withMessages(['status' => ['Approve the payroll before paying it.']]);
-        }
         return DB::transaction(function () use ($run) {
+            // Lock and re-check so two clicks cannot post the payroll twice.
+            $run = PayrollRun::whereKey($run->id)->lockForUpdate()->firstOrFail();
+            if ($run->status !== 'approved') {
+                throw ValidationException::withMessages(['status' => ['Approve the payroll before paying it.']]);
+            }
             $run->update(['status' => 'paid', 'paid_at' => now()]);
             $this->accounting->recordPayroll($run);
             return $run;

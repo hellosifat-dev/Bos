@@ -19,18 +19,21 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [
-        env('FRONTEND_URL', 'http://localhost:5173'),
-        'http://localhost:3000',
-        'http://127.0.0.1:5173',
-        'http://127.0.0.1:3000',
-    ],
+    // FRONTEND_URL plus any extra origins in CORS_ALLOWED_ORIGINS (comma separated).
+    // Local dev servers are only allowed outside production.
+    'allowed_origins' => array_values(array_unique(array_filter(array_merge(
+        [env('FRONTEND_URL', 'http://localhost:5173')],
+        array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', ''))),
+        env('APP_ENV', 'production') === 'production' ? [] : [
+            'http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173', 'http://127.0.0.1:3000',
+        ],
+    )))),
 
     'allowed_origins_patterns' => [],
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['Retry-After'],
 
     'max_age' => 0,
 

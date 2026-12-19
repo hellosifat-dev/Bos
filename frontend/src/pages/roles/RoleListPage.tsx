@@ -6,21 +6,24 @@ import { Button }  from '@/components/ui/Button'
 import { Badge }   from '@/components/ui/Badge'
 import { Spinner } from '@/components/ui/Spinner'
 import { Modal }   from '@/components/ui/Modal'
-import { Alert }   from '@/components/ui/Alert'
+import { ErrorState } from '@/components/ui/ErrorState'
 import { Card }    from '@/components/ui/Card'
 import { rolesApi } from '@/api/users'
 import type { Role } from '@/types'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '@/utils/format'
+import { usePermission } from '@/hooks/usePermission'
 
 export function RoleListPage() {
   const navigate = useNavigate()
   const qc       = useQueryClient()
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null)
+  const { can } = usePermission()
+  const canCreate = can('roles.create'), canEdit = can('roles.edit'), canDelete = can('roles.delete')
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['roles'],
-    queryFn:  () => rolesApi.list().then((r) => r.data.data),
+    queryFn:  () => rolesApi.list({ per_page: 100 }).then((r) => r.data.data),
   })
 
   const deleteMutation = useMutation({
@@ -44,15 +47,17 @@ export function RoleListPage() {
           <h1 className="text-2xl font-bold text-gray-900">Roles</h1>
           <p className="mt-0.5 text-sm text-gray-500">Define access levels for your team</p>
         </div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/roles/new')}>
-          New Role
-        </Button>
+        {canCreate && (
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => navigate('/app/roles/new')}>
+            New Role
+          </Button>
+        )}
       </div>
-
-      {error && <Alert variant="error">Failed to load roles.</Alert>}
 
       {isLoading ? (
         <div className="flex justify-center py-16"><Spinner size="lg" /></div>
+      ) : error ? (
+        <ErrorState error={error} title="Failed to load roles." onRetry={() => refetch()} retrying={isFetching} />
       ) : (
         <div className="space-y-6">
           {/* System roles */}
@@ -66,7 +71,7 @@ export function RoleListPage() {
                   <RoleCard
                     key={role.id}
                     role={role}
-                    onPermissions={() => navigate(`/app/roles/${role.id}/permissions`)}
+                    onPermissions={canEdit ? () => navigate(`/app/roles/${role.id}/permissions`) : undefined}
                   />
                 ))}
               </div>
@@ -82,15 +87,17 @@ export function RoleListPage() {
               <div className="rounded-xl border-2 border-dashed border-gray-200 py-10 text-center">
                 <Shield className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <p className="text-sm text-gray-500">No custom roles yet.</p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Plus className="h-3.5 w-3.5" />}
-                  className="mt-3"
-                  onClick={() => navigate('/app/roles/new')}
-                >
-                  Create Role
-                </Button>
+                {canCreate && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Plus className="h-3.5 w-3.5" />}
+                    className="mt-3"
+                    onClick={() => navigate('/app/roles/new')}
+                  >
+                    Create Role
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -98,9 +105,9 @@ export function RoleListPage() {
                   <RoleCard
                     key={role.id}
                     role={role}
-                    onEdit={() => navigate(`/app/roles/${role.id}/edit`)}
-                    onPermissions={() => navigate(`/app/roles/${role.id}/permissions`)}
-                    onDelete={() => setDeleteTarget(role)}
+                    onEdit={canEdit ? () => navigate(`/app/roles/${role.id}/edit`) : undefined}
+                    onPermissions={canEdit ? () => navigate(`/app/roles/${role.id}/permissions`) : undefined}
+                    onDelete={canDelete ? () => setDeleteTarget(role) : undefined}
                   />
                 ))}
               </div>
@@ -145,7 +152,7 @@ function RoleCard({
   role:          Role
   onEdit?:       () => void
   onDelete?:     () => void
-  onPermissions: () => void
+  onPermissions?: () => void
 }) {
   return (
     <Card padding="sm">
@@ -164,19 +171,21 @@ function RoleCard({
         <p className="mt-2 text-xs text-gray-500 line-clamp-2">{role.description}</p>
       )}
       <div className="mt-3 flex items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={<KeySquare className="h-3.5 w-3.5" />}
-          onClick={onPermissions}
-        >
-          Permissions
-        </Button>
+        {onPermissions && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<KeySquare className="h-3.5 w-3.5" />}
+            onClick={onPermissions}
+          >
+            Permissions
+          </Button>
+        )}
         {!role.is_system && onEdit && (
-          <Button variant="ghost" size="sm" icon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit} />
+          <Button variant="ghost" size="sm" aria-label={`Edit role ${role.name}`} icon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit} />
         )}
         {!role.is_system && onDelete && (
-          <Button variant="ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />} onClick={onDelete} />
+          <Button variant="ghost" size="sm" aria-label={`Delete role ${role.name}`} icon={<Trash2 className="h-3.5 w-3.5 text-red-500" />} onClick={onDelete} />
         )}
       </div>
     </Card>

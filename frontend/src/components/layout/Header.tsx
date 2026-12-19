@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { Menu, Transition } from '@headlessui/react'
-import { Bell, ChevronDown, Menu as MenuIcon, Building2, LogOut, User, Settings } from 'lucide-react'
+import { ChevronDown, Menu as MenuIcon, Building2, LogOut, User, Settings } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
@@ -13,7 +13,8 @@ interface HeaderProps {
 
 export function Header({ onMobileMenuOpen, sidebarCollapsed }: HeaderProps) {
   const { logout } = useAuth()
-  const { user, currentBusiness } = useAuthStore()
+  const user = useAuthStore((s) => s.user)
+  const currentBusiness = useAuthStore((s) => s.currentBusiness)
   const navigate = useNavigate()
 
   return (
@@ -26,31 +27,32 @@ export function Header({ onMobileMenuOpen, sidebarCollapsed }: HeaderProps) {
     >
       {/* Mobile menu button */}
       <button
+        type="button"
         onClick={onMobileMenuOpen}
+        aria-label="Open menu"
         className="mr-3 flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 lg:hidden"
       >
-        <MenuIcon className="h-5 w-5" />
+        <MenuIcon className="h-5 w-5" aria-hidden="true" />
       </button>
 
       {/* Business selector */}
-      <div className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
-           onClick={() => navigate('/app/businesses')}>
-        <Building2 className="h-4 w-4 text-primary-600" />
-        <span className="font-medium max-w-[180px] truncate">
+      <button
+        type="button"
+        onClick={() => navigate('/app/businesses')}
+        aria-label={currentBusiness ? `Current business: ${currentBusiness.name}. Switch business` : 'Select a business'}
+        className="flex min-w-0 items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
+        <Building2 className="h-4 w-4 flex-shrink-0 text-primary-600" aria-hidden="true" />
+        <span className="font-medium max-w-[140px] sm:max-w-[180px] truncate">
           {currentBusiness?.name ?? 'Select Business'}
         </span>
-        <ChevronDown className="h-3 w-3 text-gray-400" />
-      </div>
+        <ChevronDown className="h-3 w-3 text-gray-400" aria-hidden="true" />
+      </button>
 
       <div className="ml-auto flex items-center gap-2">
-        {/* Notifications */}
-        <button className="relative flex h-9 w-9 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100">
-          <Bell className="h-5 w-5" />
-        </button>
-
         {/* User menu */}
         <Menu as="div" className="relative">
-          <Menu.Button className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-100">
+          <Menu.Button className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-100" aria-label="Account menu">
             <div className="h-7 w-7 rounded-full bg-primary-100 flex items-center justify-center">
               <span className="text-xs font-semibold text-primary-700">
                 {user?.name?.[0]?.toUpperCase() ?? 'U'}

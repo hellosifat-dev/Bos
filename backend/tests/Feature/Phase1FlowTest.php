@@ -27,7 +27,7 @@ class Phase1FlowTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.user.name', 'Jane Owner');
 
         $user = User::where('email', $email)->first();
-        $code = $user->otps()->where('type', 'email_verification')->latest('id')->value('otp');
+        $code = $this->latestOtp($email);
 
         $res = $this->postJson('/api/v1/auth/verify-otp', [
             'email' => $email, 'code' => $code, 'type' => 'email_verification',
@@ -90,7 +90,9 @@ class Phase1FlowTest extends TestCase
         $viewBranches = collect($perms->json('data.branches'))->firstWhere('slug', 'branches.view')['id'];
 
         $roles = $this->getJson('/api/v1/roles', $h)->assertOk();
-        $this->assertGreaterThanOrEqual(11, count($roles->json('data')));
+        // 10 assignable system roles; super_admin is never listed or assignable.
+        $this->assertGreaterThanOrEqual(10, count($roles->json('data')));
+        $this->assertNotContains('super_admin', collect($roles->json('data'))->pluck('slug'));
 
         $role = $this->postJson('/api/v1/roles', [
             'name' => 'Branch Viewer', 'permission_ids' => [$viewBranches],
@@ -162,7 +164,8 @@ class Phase1FlowTest extends TestCase
         [$user, $token, $tenantId] = $this->registerAndLogin();
         $h = ['Authorization' => "Bearer {$token}"];
 
-        $setup = $this->postJson('/api/v1/auth/2fa/enable', [], $h)->assertOk();
+        $this->postJson('/api/v1/auth/2fa/enable', ['password' => 'wrong-password'], $h)->assertStatus(422);
+        $setup = $this->postJson('/api/v1/auth/2fa/enable', ['password' => 'secret-pass-1'], $h)->assertOk();
         $secret = $setup->json('data.secret');
         $this->postJson('/api/v1/auth/2fa/verify', ['code' => '000000'], $h)->assertStatus(422);
         $this->postJson('/api/v1/auth/2fa/verify', ['code' => Totp::at($secret, (int) floor(time() / 30))], $h)->assertOk();

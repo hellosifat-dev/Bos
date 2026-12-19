@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Check, Plus, Trash2, X } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { Table, Pagination, type Column } from '@/components/ui/Table'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ResourceForm, type Field } from '@/components/resource/ResourcePage'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDate, getErrorMessage } from '@/utils/format'
@@ -38,11 +39,13 @@ export function LeavePage() {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState<Record<string, unknown>>({ type: 'annual' })
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [withdrawing, setWithdrawing] = useState<Leave | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['leave', status, page],
     queryFn: () => apiClient.get('/leave-requests', { params: { status: status || undefined, page } })
       .then((r) => r.data as { data: Leave[]; meta: { total: number; per_page: number } }),
+    placeholderData: keepPreviousData,
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['leave'] })
   const onErr = (e: unknown) => toast.error(getErrorMessage(e))
@@ -50,8 +53,8 @@ export function LeavePage() {
   const create = useMutation({
     mutationFn: () => apiClient.post('/leave-requests', form),
     onSuccess: () => { toast.success('Leave requested.'); setOpen(false); setForm({ type: 'annual' }); refresh() },
-    onError: (err: any) => {
-      const e = err?.response?.data?.errors as Record<string, string[]> | undefined
+    onError: (err: unknown) => {
+      const e = (err as { response?: { data?: { errors?: Record<string, string[]> } } })?.response?.data?.errors
       if (e) setErrors(Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v[0]])))
       onErr(err)
     },
@@ -59,7 +62,7 @@ export function LeavePage() {
   const act = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'approve' | 'reject' | 'delete' }) =>
       action === 'delete' ? apiClient.delete(`/leave-requests/${id}`) : apiClient.post(`/leave-requests/${id}/${action}`),
-    onSuccess: () => { toast.success('Updated.'); refresh() },
+    onSuccess: (_r, v) => { toast.success(v.action === 'delete' ? 'Leave request withdrawn.' : 'Updated.'); setWithdrawing(null); refresh() },
     onError: onErr,
   })
 
@@ -72,9 +75,9 @@ export function LeavePage() {
     { key: 'status', header: 'Status', cell: (l) => <Badge variant={variant[l.status]}>{l.status}</Badge> },
     { key: 'actions', header: '', align: 'right', cell: (l) => l.status !== 'pending' ? null : (
       <div className="flex justify-end gap-1">
-        {can('approve', 'leave') && <Button size="sm" variant="ghost" aria-label="Approve" onClick={() => act.mutate({ id: l.id, action: 'approve' })}><Check className="h-4 w-4 text-green-600" /></Button>}
-        {can('reject', 'leave') && <Button size="sm" variant="ghost" aria-label="Reject" onClick={() => act.mutate({ id: l.id, action: 'reject' })}><X className="h-4 w-4 text-red-600" /></Button>}
-        {can('create', 'leave') && <Button size="sm" variant="ghost" aria-label="Withdraw" onClick={() => act.mutate({ id: l.id, action: 'delete' })}><Trash2 className="h-4 w-4 text-gray-500" /></Button>}
+        {can('approve', 'leave') && <Button size="sm" variant="ghost" aria-label={`Approve leave for ${l.employee?.name ?? 'employee'}`} disabled={act.isPending} onClick={() => act.mutate({ id: l.id, action: 'approve' })}><Check className="h-4 w-4 text-green-600" /></Button>}
+        {can('reject', 'leave') && <Button size="sm" variant="ghost" aria-label={`Reject leave for ${l.employee?.name ?? 'employee'}`} disabled={act.isPending} onClick={() => act.mutate({ id: l.id, action: 'reject' })}><X className="h-4 w-4 text-red-600" /></Button>}
+        {can('create', 'leave') && <Button size="sm" variant="ghost" aria-label={`Withdraw leave for ${l.employee?.name ?? 'employee'}`} onClick={() => setWithdrawing(l)}><Trash2 className="h-4 w-4 text-gray-500" /></Button>}
       </div>
     ) },
   ]
@@ -87,10 +90,11 @@ export function LeavePage() {
       </div>
       <Card padding="none">
         <div className="border-b p-4"><div className="w-56">
-          <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} placeholder="All statuses"
+          <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} placeholder="All statuses"
                   options={['pending', 'approved', 'rejected'].map((v) => ({ value: v, label: v }))} />
         </div></div>
-        <Table columns={columns} data={data?.data ?? []} keyExtractor={(l) => l.id} loading={isLoading} emptyMessage="No leave requests." />
+        <Table columns={columns} data={data?.data ?? []} keyExtractor={(l) => l.id} loading={isLoading}
+               error={error} onRetry={() => refetch()} emptyMessage="No leave requests." />
         {data?.meta && data.meta.total > data.meta.per_page && (
           <div className="border-t p-4"><Pagination page={page} total={data.meta.total} perPage={data.meta.per_page} onChange={setPage} /></div>
         )}
@@ -100,6 +104,16 @@ export function LeavePage() {
                <Button loading={create.isPending} onClick={() => create.mutate()}>Submit</Button></div>}>
         <ResourceForm fields={fields} initial={form} errors={errors} onChange={setForm} />
       </Modal>
+      <ConfirmDialog
+        open={!!withdrawing}
+        title="Withdraw this leave request?"
+        confirmLabel="Withdraw"
+        loading={act.isPending}
+        onClose={() => setWithdrawing(null)}
+        onConfirm={() => withdrawing && act.mutate({ id: withdrawing.id, action: 'delete' })}
+      >
+        {withdrawing && <>The request for <strong>{withdrawing.employee?.name ?? 'this employee'}</strong> ({formatDate(withdrawing.start_date)} – {formatDate(withdrawing.end_date)}) will be removed.</>}
+      </ConfirmDialog>
     </div>
   )
 }

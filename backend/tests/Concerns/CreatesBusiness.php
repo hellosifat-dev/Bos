@@ -15,7 +15,7 @@ trait CreatesBusiness
         ])->assertCreated();
 
         $user = User::where('email', $email)->first();
-        $code = $user->otps()->where('type', 'email_verification')->latest('id')->value('otp');
+        $code = $this->latestOtp($email);
         $res  = $this->postJson('/api/v1/auth/verify-otp', ['email' => $email, 'code' => $code, 'type' => 'email_verification']);
 
         $token  = $res->json('data.token');
