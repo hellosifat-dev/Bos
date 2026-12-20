@@ -117,7 +117,7 @@ repo-র মূল ফোল্ডারে একটি **`Dockerfile`** আছ
 |---|---|---|
 | `DATABASE_URL` | `pgsql://user:pass@host:5432/bos` | PostgreSQL ডাটাবেস (অথবা `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` আলাদা করে) |
 | `APP_KEY` | `base64:...` | **একবার তৈরি করে স্থায়ীভাবে রাখুন:** `echo "base64:$(openssl rand -base64 32)"` |
-| `APP_URL` | `https://bos.apps.sifat.cloud` | সাইটের আসল ঠিকানা |
+| `APP_URL` | `https://bos-demo.sifat.codes` | সাইটের আসল ঠিকানা |
 | `BOS_OWNER_EMAIL` / `BOS_OWNER_PASSWORD` | | প্রথম লগইন অ্যাকাউন্ট (উপরের অংশ দেখুন) |
 | `BOS_REQUIRE_EMAIL_VERIFICATION` | `false` | ঐচ্ছিক, ইমেইল সেটআপের আগে |
 | `PORT` | `8080` | কন্টেইনার এই পোর্টে শোনে (প্ল্যাটফর্ম সাধারণত নিজে দেয়) |
