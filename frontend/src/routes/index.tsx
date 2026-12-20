@@ -85,6 +85,10 @@ const AssetsPage        = lazyNamed(() => import('@/pages/office/AssetsPage'), '
 const AssetDetailPage   = lazyNamed(() => import('@/pages/office/AssetsPage'), 'AssetDetailPage')
 const ShiftsPage        = lazyNamed(() => import('@/pages/office/ShiftsPage'), 'ShiftsPage')
 const MyWorkPage        = lazyNamed(() => import('@/pages/office/MyWorkPage'), 'MyWorkPage')
+const SupportPage         = lazyNamed(() => import('@/pages/support/SupportPage'), 'SupportPage')
+const TicketDetailPage    = lazyNamed(() => import('@/pages/support/SupportPage'), 'TicketDetailPage')
+const MyRequestsPage      = lazyNamed(() => import('@/pages/support/MyRequestsPage'), 'MyRequestsPage')
+const MyRequestDetailPage = lazyNamed(() => import('@/pages/support/MyRequestsPage'), 'MyRequestDetailPage')
 const DealDetailPage = lazyNamed(crm, 'DealDetailPage')
 const LeadsPage      = lazyNamed(crm, 'LeadsPage')
 const ActivitiesPage = lazyNamed(crm, 'ActivitiesPage')
@@ -150,6 +154,8 @@ export const router = createBrowserRouter([
       { path: 'home',      element: <Wrap><AppsHomePage /></Wrap> },
       { path: 'approvals', element: <Wrap><ApprovalsPage /></Wrap> },
       { path: 'my-work',   element: <Wrap><MyWorkPage /></Wrap> },
+      { path: 'my-requests',     element: <Wrap><MyRequestsPage /></Wrap> },
+      { path: 'my-requests/:id', element: <Wrap><MyRequestDetailPage /></Wrap> },
 
       {
         path: 'dashboard',
@@ -303,6 +309,8 @@ export const router = createBrowserRouter([
       { path: 'documents',           element: guard('documents.view', <DocumentsPage />) },
       { path: 'assets',              element: guard('assets.view', <AssetsPage />) },
       { path: 'assets/:id',          element: guard('assets.view', <AssetDetailPage />) },
+      { path: 'support',             element: guard('support.view', <SupportPage />) },
+      { path: 'support/:id',         element: guard('support.view', <TicketDetailPage />) },
 
       // Purchasing
       { path: 'purchase-orders',          element: guard('purchasing.view', <PurchaseOrdersPage />) },

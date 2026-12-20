@@ -55,6 +55,9 @@ use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\SelfServiceController;
 use App\Http\Controllers\Api\V1\ShiftController;
 use App\Http\Controllers\Api\V1\TaskController;
+use App\Http\Controllers\Api\V1\TicketCategoryController;
+use App\Http\Controllers\Api\V1\TicketController;
+use App\Http\Controllers\Api\V1\MyRequestController;
 use Illuminate\Support\Facades\Route;
 
 /** Register permission-guarded CRUD routes for a business-scoped resource. */
@@ -136,6 +139,11 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::get('me/overview', [SelfServiceController::class, 'overview']);
             Route::get('me/payslips', [SelfServiceController::class, 'payslips']);
             Route::get('team', [SelfServiceController::class, 'team']);
+            Route::get('me/requests',               [MyRequestController::class, 'index']);
+            Route::get('me/requests/categories',    [MyRequestController::class, 'categories']);
+            Route::post('me/requests',              [MyRequestController::class, 'store'])->middleware('throttle:30,1');
+            Route::get('me/requests/{id}',          [MyRequestController::class, 'show']);
+            Route::post('me/requests/{id}/replies', [MyRequestController::class, 'reply'])->middleware('throttle:60,1');
 
             // Branches
             Route::get('branches',          [BranchController::class, 'index'])->middleware('permission:view,branches');
@@ -278,6 +286,17 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::put('roster',            [ShiftController::class, 'saveRoster'])->middleware('permission:manage,shifts');
             Route::post('roster/copy-week', [ShiftController::class, 'copyWeek'])->middleware('permission:manage,shifts');
             crud('shifts', ShiftController::class, 'shifts');
+
+            // ── Support desk ──
+            Route::get('support/summary',  [TicketController::class, 'summary'])->middleware('permission:view,support');
+            Route::get('support/settings', [TicketController::class, 'settings'])->middleware('permission:view,support');
+            Route::put('support/settings', [TicketController::class, 'updateSettings'])->middleware('permission:manage,support');
+            crud('tickets', TicketController::class, 'support');
+            Route::post('tickets/{id}/messages', [TicketController::class, 'message'])->middleware('permission:edit,support');
+            Route::get('ticket-categories',         [TicketCategoryController::class, 'index'])->middleware('permission:view,support');
+            Route::post('ticket-categories',        [TicketCategoryController::class, 'store'])->middleware('permission:manage,support');
+            Route::put('ticket-categories/{id}',    [TicketCategoryController::class, 'update'])->middleware('permission:manage,support');
+            Route::delete('ticket-categories/{id}', [TicketCategoryController::class, 'destroy'])->middleware('permission:manage,support');
 
             // ── Sales commission ────────────────────────────────────────
             crud('commission-rules', CommissionRuleController::class, 'commission');

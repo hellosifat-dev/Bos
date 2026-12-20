@@ -90,6 +90,11 @@ class SearchController extends Controller
                 $out[] = ['type' => 'Task', 'title' => $t->title, 'subtitle' => $t->project?->name ?? $t->status, 'link' => "/app/tasks/{$t->id}"];
             }
         }
+        if ($can('support')) {
+            foreach ($match(\App\Models\Ticket::query(), ['number', 'subject', 'contact_name', 'contact_phone'])->latest('id')->limit(5)->get() as $t) {
+                $out[] = ['type' => 'Ticket', 'title' => "{$t->number} · {$t->subject}", 'subtitle' => $t->contact_name ?: $t->status, 'link' => "/app/support/{$t->id}"];
+            }
+        }
         if ($can('assets')) {
             foreach ($match(\App\Models\Asset::query(), ['name', 'tag', 'serial_number'])->limit(5)->get() as $a) {
                 $out[] = ['type' => 'Asset', 'title' => $a->name, 'subtitle' => $a->tag, 'link' => "/app/assets/{$a->id}"];

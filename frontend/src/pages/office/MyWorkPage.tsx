@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { CalendarDays, CheckSquare, Clock, Laptop, Megaphone, Palmtree, Pin, Wallet } from 'lucide-react'
+import { CalendarDays, CheckSquare, Clock, Laptop, LifeBuoy, Megaphone, Palmtree, Pin, Wallet } from 'lucide-react'
 import { officeApi, type MyPayslip } from '@/api/office'
+import { supportApi } from '@/api/support'
+import { TicketStatusBadge } from '../support/supportUi'
 import { useAuthStore } from '@/stores/authStore'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
@@ -120,6 +122,8 @@ export function MyWorkPage() {
                 </ul>
               </Panel>
             )}
+
+            <MyRequestsPanel />
           </div>
         </>
       )}
@@ -145,6 +149,26 @@ function Panel({ title, icon: Icon, children, className = '', link }: { title: s
       </header>
       {children}
     </section>
+  )
+}
+
+/** Open help requests to the support team. Hidden when the business has no support desk. */
+function MyRequestsPanel() {
+  const { data, error } = useQuery({ queryKey: ['my-requests'], queryFn: supportApi.myRequests, retry: false })
+  if (error || !data) return null
+  const open = data.filter((t) => t.status === 'open' || t.status === 'pending')
+  return (
+    <Panel title="My requests" icon={LifeBuoy} link={{ to: '/app/my-requests', label: open.length ? 'All requests' : 'Ask for help' }}>
+      {open.length === 0 ? <Empty>Need something fixed or answered? Ask the support team.</Empty> : (
+        <ul className="space-y-2 text-sm">
+          {open.slice(0, 5).map((t) => (
+            <li key={t.id}><Link to={`/app/my-requests/${t.id}`} className="flex items-center justify-between gap-2 hover:underline">
+              <span className="truncate text-gray-900">{t.subject}</span><TicketStatusBadge status={t.status} />
+            </Link></li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   )
 }
 

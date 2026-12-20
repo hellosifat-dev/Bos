@@ -45,7 +45,7 @@ class PermissionSeeder extends Seeder
             'loyalty'    => ['view', 'create', 'edit', 'manage'],
             'crm'        => ['view', 'create', 'edit', 'delete', 'manage', 'export'],
             'quotations' => ['view', 'create', 'edit', 'delete', 'print'],
-            'support'    => ['view', 'create', 'edit', 'manage'],
+            'support'    => ['view', 'create', 'edit', 'delete', 'manage', 'export'],
             'projects'   => ['view', 'create', 'edit', 'delete', 'manage'],
             'tasks'      => ['view', 'create', 'edit', 'delete', 'manage'],
             'notices'    => ['view', 'create', 'edit', 'delete'],

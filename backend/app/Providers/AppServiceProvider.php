@@ -69,6 +69,8 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('acct:' . ($r->user()?->id ?? $account($r))),
         ]);
 
-        RateLimiter::for('api', fn (Request $r) => Limit::perMinute(240)->by($r->user()?->id ?: $r->ip()));
+        RateLimiter::for('api', fn (Request $r) => app()->bound('bos.seeding')
+            ? Limit::none()
+            : Limit::perMinute(240)->by($r->user()?->id ?: $r->ip()));
     }
 }

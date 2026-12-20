@@ -385,6 +385,7 @@ class DemoReset extends Command
 
         $this->seedCrm($tz, $products, $customers, $shoppers);
         $this->seedOffice($tz, $customers);
+        $this->seedSupport($tz, $customers, $shoppers);
         if ($karim) {
             $karim->tokens()->where('name', 'demo-seed')->delete();
         }
@@ -754,6 +755,149 @@ class DemoReset extends Command
     }
 
     /** A couple of walk-in sales at the current time, so "today" fills up during the day. */
+    /**
+     * Support desk: categories, two weeks of customer tickets in every state
+     * (some answered late, two late right now) and requests from staff.
+     */
+    private function seedSupport(string $tz, array $trade, array $shoppers): void
+    {
+        // Hours are counted back from the real clock, not from the last seeded sale.
+        $resume = Carbon::now();
+        $base = $this->realNow->copy();
+        $business = \App\Models\Business::find($this->headers['X-Business-ID']);
+
+        // Sumaiya answers tickets alongside her counter shifts.
+        $roleId = collect($this->api('GET', 'roles?per_page=100')['data'])->firstWhere('slug', 'support_agent')['id'] ?? null;
+        $this->try('POST', 'users', ['name' => 'Sumaiya Islam', 'email' => 'sumaiya@rahimtraders.test', 'password' => bin2hex(random_bytes(12)), 'role_id' => $roleId]);
+        $login = function (string $email) use ($business): ?array {
+            $user = User::where('email', $email)->first();
+            if (!$user) {
+                return null;
+            }
+            \App\Models\Employee::withoutGlobalScopes()->where('business_id', $business->id)->where('name', $user->name)->whereNull('user_id')->update(['user_id' => $user->id]);
+            return ['Authorization' => 'Bearer ' . $user->createToken('demo-seed')->plainTextToken] + $this->headers;
+        };
+        $people = ['sumaiya' => $login('sumaiya@rahimtraders.test'), 'karim' => $login('karim@rahimtraders.test'), 'rubina' => $login('rubina@rahimtraders.test')];
+        $team = collect($this->api('GET', 'team')['data'])->keyBy('first_name');
+        $uid = fn (string $first) => $team[$first]['id'] ?? null;
+        $owner = $this->api('GET', 'auth/me')['data']['id'] ?? null;
+
+        $cat = [];
+        foreach ([
+            ['Delivery', false, 12, 'Sumaiya'], ['Returns and refunds', false, null, 'Sumaiya'], ['Product question', false, null, null],
+            ['Billing and invoices', false, 24, 'Rahim'], ['IT and equipment', true, 8, null], ['Payslips and HR', true, 48, 'Rahim'], ['Office and supplies', true, null, null],
+        ] as $i => [$name, $internal, $hours, $who]) {
+            $cat[$name] = $this->try('POST', 'ticket-categories', ['name' => $name, 'internal' => $internal, 'sla_hours' => $hours,
+                'default_assignee_id' => $who ? $uid($who) : null, 'position' => $i])['data']['id'] ?? null;
+        }
+
+        [$nusrat, $tanvir, $farhana, $mahmud, $shirin, $arif] = $shoppers + array_fill(0, 6, null);
+        [$cafe, $office, $hotel] = $trade + [null, null, null];
+        $orderOf = fn (?int $customer) => $customer ? ($this->try('GET', "orders?customer_id={$customer}&per_page=1")['data'][0]['id'] ?? null) : null;
+        $at = fn (float $hoursAgo) => Carbon::setTestNow($base->copy()->subMinutes((int) round($hoursAgo * 60)));
+
+        // [opened hours ago, by, ticket, steps: [hours ago, who, action, value]]
+        $tickets = [
+            [12 * 24, 'sumaiya', ['subject' => 'Wrong brand of soybean oil delivered', 'category_id' => $cat['Delivery'], 'priority' => 'high', 'channel' => 'phone', 'customer_id' => $hotel,
+                'description' => 'Ordered Teer 5L, got Rupchanda. Kitchen needs Teer for the recipe.'], [
+                [12 * 24 - 2, 'sumaiya', 'reply', 'Sorry about that. We will swap all 6 bottles on the next delivery run.'],
+                [12 * 24 - 15, 'sumaiya', 'status', 'resolved'], [11 * 24, 'sumaiya', 'status', 'closed'],
+            ]],
+            [9 * 24, null, ['subject' => 'Card machine charged twice', 'category_id' => $cat['Billing and invoices'], 'priority' => 'high', 'channel' => 'walk_in',
+                'contact_name' => 'Shirin Sultana', 'contact_phone' => '+880 1511-100205', 'customer_id' => $shirin, 'order_id' => $orderOf($shirin),
+                'description' => 'Two charges of 1,240 taka on her bank SMS for one purchase.'], [
+                [9 * 24 - 1, null, 'note', 'Bank settlement shows only one charge. The second is a pending hold.'],
+                [9 * 24 - 1.5, null, 'reply', 'Called her: the second amount is a hold and drops off in 3 working days. Will check again Thursday.'],
+                [9 * 24 - 3, null, 'status', 'pending'], [8 * 24, null, 'status', 'resolved'],
+            ]],
+            [4 * 24, 'sumaiya', ['subject' => 'Cracked eggs in two trays', 'category_id' => $cat['Returns and refunds'], 'priority' => 'normal', 'channel' => 'walk_in',
+                'customer_id' => $tanvir, 'order_id' => $orderOf($tanvir)], [
+                [4 * 24 - 0.3, 'sumaiya', 'reply', 'Replaced both trays at the counter.'], [4 * 24 - 0.4, 'sumaiya', 'status', 'resolved'],
+            ]],
+            [3 * 24, null, ['subject' => 'Invoice shows 20 bottles of oil, we got 12', 'category_id' => $cat['Billing and invoices'], 'priority' => 'normal', 'channel' => 'email',
+                'customer_id' => $cafe, 'contact_email' => 'orders@greenleaf.test', 'order_id' => $orderOf($cafe)], [
+                [3 * 24 - 2, null, 'note', 'Delivery note signed for 12. Invoice was keyed wrong.'],
+                [3 * 24 - 2.5, null, 'reply', 'You are right, sorry. We sent a corrected invoice for 12 bottles; the balance is updated.'],
+                [2 * 24 + 20, null, 'status', 'resolved'],
+            ]],
+            [30, null, ['subject' => 'Statement for November, please', 'category_id' => $cat['Billing and invoices'], 'priority' => 'normal', 'channel' => 'email',
+                'customer_id' => $office, 'contact_email' => 'accounts@dhakaoffice.test', 'description' => 'Their auditor needs it this week.'], []],
+            [26, 'sumaiya', ['subject' => 'Rice bag torn when it arrived', 'category_id' => $cat['Delivery'], 'priority' => 'high', 'channel' => 'phone',
+                'customer_id' => $nusrat, 'order_id' => $orderOf($nusrat), 'description' => 'About a kilo spilled in the box. She sent a photo on WhatsApp.'], [
+                [25.3, 'sumaiya', 'reply', 'Apologised and booked a new 5kg bag with tomorrow\'s delivery, no charge.'],
+                [25.2, 'sumaiya', 'note', 'Tell the courier to stop stacking rice under the oil cartons.'],
+                [20, 'sumaiya', 'status', 'resolved'],
+            ]],
+            [6, 'sumaiya', ['subject' => 'Refund for expired biscuits', 'category_id' => $cat['Returns and refunds'], 'priority' => 'urgent', 'channel' => 'walk_in',
+                'customer_id' => $farhana, 'order_id' => $orderOf($farhana), 'description' => 'Three packs of Bisk Club, best before last week. Bought yesterday.'], [
+                [5.5, 'sumaiya', 'note', 'Checked the shelf: four more expired packs, removed them. Need the owner to approve a cash refund.'],
+            ]],
+            [5, null, ['subject' => 'Delivery before 8am on Friday?', 'category_id' => $cat['Delivery'], 'priority' => 'normal', 'channel' => 'phone', 'customer_id' => $hotel,
+                'description' => 'Friday breakfast service starts at 8. Asking if the weekly order can come at 7.'], [
+                [4.5, 'sumaiya', 'assign', 'Sumaiya'], [4.2, 'sumaiya', 'reply', 'Checking with the van driver and will call back today.'], [4.1, 'sumaiya', 'status', 'pending'],
+            ]],
+            [2, 'sumaiya', ['subject' => 'Is the Pran mango juice sugar free?', 'category_id' => $cat['Product question'], 'priority' => 'low', 'channel' => 'social',
+                'contact_name' => 'Rumana (Facebook)'], []],
+            [1, 'sumaiya', ['subject' => 'Points missing from last purchase', 'priority' => 'normal', 'channel' => 'chat', 'customer_id' => $arif, 'order_id' => $orderOf($arif)], [
+                [0.8, 'sumaiya', 'assign', 'Sumaiya'], [0.7, 'sumaiya', 'reply', 'Looking into it. Can you send a photo of the receipt?'],
+            ]],
+        ];
+
+        foreach ($tickets as [$opened, $by, $body, $steps]) {
+            $at($opened);
+            $ticket = $this->as($by ? $people[$by] : null, fn () => $this->try('POST', 'tickets', array_filter($body, fn ($v) => $v !== null)));
+            $this->supportSteps($ticket['data']['id'] ?? null, $steps, $people, $uid, $at, false);
+        }
+
+        // Staff ask for help through My work.
+        foreach ([
+            [2 * 24, 'rubina', ['subject' => 'November payslip is missing overtime', 'category_id' => $cat['Payslips and HR'], 'description' => '6 hours of overtime on the 22nd and 23rd for the stock count.'], [
+                [2 * 24 - 3.2, null, 'reply', 'Added to the December run: 6 hours at 1.5x. Thanks for flagging it.'], [2 * 24 - 3.3, null, 'status', 'resolved'],
+            ]],
+            [20, 'karim', ['subject' => 'Receipt printer at counter 2 keeps jamming', 'category_id' => $cat['IT and equipment'], 'priority' => 'high', 'description' => 'Paper gets stuck every 10 or so receipts. Using counter 1 for now.'], [
+                [19, null, 'assign', $owner], [18.5, null, 'reply', 'Try the other paper roll from the store room. The thin rolls jam that model.'],
+                [3, 'karim', 'requester', 'New roll is better but it still jammed twice this morning.'],
+            ]],
+            [3, 'karim', ['subject' => 'Need a second uniform shirt', 'category_id' => $cat['Office and supplies'], 'priority' => 'low'], []],
+        ] as [$opened, $by, $body, $steps]) {
+            $at($opened);
+            $ticket = $this->as($people[$by], fn () => $this->try('POST', 'me/requests', $body));
+            $this->supportSteps($ticket['data']['id'] ?? null, $steps, $people, $uid, $at, true);
+        }
+
+        Carbon::setTestNow($resume);
+        foreach ($people as $headers) {
+            if ($headers) {
+                \Laravel\Sanctum\PersonalAccessToken::findToken(substr($headers['Authorization'], 7))?->delete();
+            }
+        }
+
+        // Leave the newest two support notifications unread for the owner; the rest were "seen" as they came in.
+        $ownerUser = $owner ? User::find($owner) : null;
+        if ($ownerUser) {
+            $support = $ownerUser->unreadNotifications()->get()->filter(fn ($n) => str_starts_with((string) ($n->data['link'] ?? ''), '/app/support'))->sortByDesc('created_at');
+            $support->slice(2)->each->markAsRead();
+        }
+    }
+
+    /** Replies, notes, assignments and status changes on a ticket, each at its own time. */
+    private function supportSteps(?int $id, array $steps, array $people, callable $uid, callable $at, bool $internal): void
+    {
+        if (!$id) {
+            return;
+        }
+        foreach ($steps as [$hoursAgo, $who, $action, $value]) {
+            $at($hoursAgo);
+            $this->as($who ? $people[$who] : null, fn () => match ($action) {
+                'reply'     => $this->try('POST', "tickets/{$id}/messages", ['body' => $value]),
+                'note'      => $this->try('POST', "tickets/{$id}/messages", ['body' => $value, 'note' => true]),
+                'status'    => $this->try('PUT', "tickets/{$id}", ['status' => $value]),
+                'assign'    => $this->try('PUT', "tickets/{$id}", ['assignee_id' => is_string($value) ? $uid($value) : $value]),
+                'requester' => $this->try('POST', "me/requests/{$id}/replies", ['body' => $value]),
+            });
+        }
+    }
+
     private function tick(): int
     {
         if (!config('bos.demo.enabled')) {
@@ -861,6 +1005,8 @@ class DemoReset extends Command
         app('auth')->forgetGuards();
         app()->forgetInstance('current_business');
         app()->forgetInstance('current_tenant');
+        // The seed's own calls skip the per-user API limit: on a moved clock its counters would outlive the reset.
+        app()->instance('bos.seeding', true);
 
         $server = ['HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/json', 'REMOTE_ADDR' => '127.0.0.1'];
         foreach ($this->headers as $k => $v) {
