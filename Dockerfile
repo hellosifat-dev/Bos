@@ -1,6 +1,6 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # BOS — single container: React SPA + Laravel API behind Nginx/PHP-FPM,
-#   plus the project website (site/) served on bos.sifat.codes.
+#   plus the project website (site/) served on bos.sifat.codes and about-bos.sifat.codes.
 #   docker build -t bos .
 #   docker run -p 8080:8080 -e DB_HOST=... -e DB_DATABASE=... -e DB_USERNAME=... -e DB_PASSWORD=... bos
 # Listens on $PORT (default 8080). See DEPLOY.md for all variables.
