@@ -54,6 +54,12 @@ return [
             'modules' => ['inventory', 'warehouses'],
             'types' => $trading,
         ],
+        'purchasing' => [
+            'label' => 'Purchasing', 'group' => 'Buy', 'icon' => 'truck', 'href' => '/app/purchase-orders',
+            'description' => 'Suppliers, purchase orders, receiving, bills and supplier payments.',
+            'modules' => ['suppliers', 'purchasing'],
+            'types' => $trading,
+        ],
         'hr' => [
             'label' => 'People', 'group' => 'Team', 'icon' => 'users', 'href' => '/app/employees',
             'description' => 'Employees, departments, attendance and leave.',

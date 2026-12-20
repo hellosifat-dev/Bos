@@ -139,7 +139,7 @@ class DemoReset extends Command
                 'brand_id' => $brands[$brand], 'cost_price' => $cost, 'sell_price' => $price, 'tax_rate' => $tax,
                 'reorder_level' => $reorder, 'opening_stock' => $stock,
             ])['data'];
-            $products[] = ['id' => $p['id'], 'price' => $price, 'stock' => $stock, 'reorder' => $reorder];
+            $products[] = ['id' => $p['id'], 'price' => $price, 'stock' => $stock, 'reorder' => $reorder, 'cost' => $cost, 'cat' => $cat];
         }
         $this->api('POST', 'products', [
             'name' => 'Home delivery', 'sku' => 'SRV-DELIVERY', 'type' => 'service', 'sell_price' => 60,
@@ -151,6 +151,22 @@ class DemoReset extends Command
             'product_id' => $products[0]['id'], 'to_warehouse_id' => $back,
             'from_warehouse_id' => $main, 'quantity' => 30,
         ]);
+
+        // Suppliers: who restocks which shelves.
+        $suppliers = [];
+        foreach ([
+            ['Groceries', 'Fresh Foods Wholesale', 'Abdul Malek', '+880 1711-200301', 15, 0],
+            ['Beverages', 'Dhaka Beverage Traders', 'Sabina Yasmin', '+880 1811-200302', 7, 0],
+            ['Snacks', 'Dhaka Beverage Traders', null, null, 7, 0],
+            ['Personal care', 'City Home Care Supply', 'Rafiq Islam', '+880 1911-200303', 30, 18500],
+            ['Household', 'City Home Care Supply', null, null, 30, 0],
+        ] as [$cat, $name, $contact, $phone, $terms, $opening]) {
+            $suppliers[$cat] = collect($suppliers)->firstWhere('name', $name)
+                ?? ['name' => $name, 'id' => $this->api('POST', 'suppliers', array_filter([
+                    'name' => $name, 'contact_person' => $contact, 'phone' => $phone, 'payment_terms_days' => $terms, 'opening_balance' => $opening,
+                ], fn ($v) => $v !== null && $v !== 0))['data']['id']];
+        }
+        $transport = $this->api('POST', 'suppliers', ['name' => 'Quick Haul Transport', 'phone' => '+880 1611-200304', 'payment_terms_days' => 7])['data']['id'];
 
         // Customers.
         $customers = [];
@@ -243,15 +259,37 @@ class DemoReset extends Command
                 }
             }
 
-            // Weekly restock of anything running low (keeps a few items low on purpose).
+            // Weekly restock of anything running low (keeps a few items low on purpose):
+            // one purchase order per supplier, approved and received the same day.
             if (Carbon::now($tz)->isSaturday()) {
+                $orders = [];
                 foreach ($products as $k => $p) {
                     if ($p['stock'] < $p['reorder'] * 3 && !in_array($k, [5, 8, 12], true)) {
-                        $qty = $p['reorder'] * 4;
-                        $this->api('POST', 'inventory/adjust', ['product_id' => $p['id'], 'quantity' => $qty, 'note' => 'Supplier delivery']);
-                        $products[$k]['stock'] += $qty;
+                        $orders[$suppliers[$p['cat']]['id']][$k] = $p['reorder'] * 4;
                     }
                 }
+                foreach ($orders as $supplierId => $lines) {
+                    $po = $this->try('POST', 'purchase-orders', [
+                        'supplier_id' => $supplierId,
+                        'items' => collect($lines)->map(fn ($q, $k) => ['product_id' => $products[$k]['id'], 'quantity' => $q, 'unit_cost' => $products[$k]['cost']])->values()->all(),
+                    ]);
+                    if (!$po) {
+                        continue;
+                    }
+                    $this->api('POST', "purchase-orders/{$po['data']['id']}/approve");
+                    $bill = $this->api('POST', "purchase-orders/{$po['data']['id']}/receive", ['supplier_reference' => 'INV-' . mt_rand(10000, 99999)]);
+                    foreach ($lines as $k => $q) {
+                        $products[$k]['stock'] += $q;
+                    }
+                    // Older deliveries have been paid by bank.
+                    if ($d > 12) {
+                        $this->try('POST', "supplier-bills/{$bill['data']['id']}/pay", ['amount' => $bill['data']['total'], 'method' => 'bank', 'reference' => 'TRX-' . mt_rand(100000, 999999)]);
+                    }
+                }
+                $this->try('POST', 'supplier-bills', [
+                    'supplier_id' => $transport, 'account_id' => $accounts['6900']['id'],
+                    'total' => mt_rand(12, 20) * 100, 'description' => 'Delivery van hire',
+                ]);
             }
 
             // A return now and then.
@@ -279,6 +317,23 @@ class DemoReset extends Command
             $this->api('POST', "payroll/{$run['data']['id']}/approve");
             $this->api('POST', "payroll/{$run['data']['id']}/pay");
         }
+
+        // One purchase order on the way and one waiting for approval.
+        $onTheWay = $this->try('POST', 'purchase-orders', [
+            'supplier_id' => $suppliers['Groceries']['id'], 'expected_date' => Carbon::now($tz)->addDays(2)->toDateString(),
+            'items' => [['product_id' => $products[5]['id'], 'quantity' => 60, 'unit_cost' => 68], ['product_id' => $products[0]['id'], 'quantity' => 40, 'unit_cost' => 338]],
+        ]);
+        if ($onTheWay) {
+            $this->api('POST', "purchase-orders/{$onTheWay['data']['id']}/approve");
+        }
+        $this->try('POST', 'purchase-orders', [
+            'supplier_id' => $suppliers['Personal care']['id'], 'notes' => 'Shampoo is nearly out at Gulshan.',
+            'items' => [['product_id' => $products[12]['id'], 'quantity' => 48, 'unit_cost' => 160], ['product_id' => $products[11]['id'], 'quantity' => 120, 'unit_cost' => 41]],
+        ]);
+        $this->try('POST', 'purchase-orders', [
+            'supplier_id' => $suppliers['Beverages']['id'],
+            'items' => [['product_id' => $products[8]['id'], 'quantity' => 40, 'unit_cost' => 188]],
+        ]);
 
         // Today's attendance and one pending leave request.
         $employees = $this->api('GET', 'employees?per_page=100')['data'];

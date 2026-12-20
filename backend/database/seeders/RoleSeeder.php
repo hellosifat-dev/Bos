@@ -143,6 +143,7 @@ class RoleSeeder extends Seeder
                     'expenses.view', 'expenses.create', 'expenses.edit', 'expenses.approve', 'expenses.export',
                     'payments.view', 'payments.export',
                     'payroll.view', 'payroll.approve', 'payroll.export',
+                    'suppliers.view', 'purchasing.view', 'purchasing.create', 'purchasing.pay', 'purchasing.export',
                     'reports.view', 'reports.export', 'reports.print',
                     'analytics.view',
                 ],
