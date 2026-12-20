@@ -85,7 +85,7 @@ class DemoReset extends Command
     private function seedShop(string $tz): void
     {
         $business = $this->api('POST', 'businesses', [
-            'name' => 'Rahim Traders', 'legal_name' => 'Rahim Traders Ltd.', 'business_type' => 'retail',
+            'name' => 'Rahim Traders', 'legal_name' => 'Rahim Traders Ltd.', 'business_types' => ['retail', 'multi_branch', 'corporate'],
             'country' => 'BD', 'currency' => 'BDT', 'timezone' => $tz,
             'email' => 'hello@rahimtraders.test', 'phone' => '+880 1700-000000',
         ])['data']['id'];
@@ -295,6 +295,17 @@ class DemoReset extends Command
                 'start_date' => $next->toDateString(), 'end_date' => $next->copy()->addDay()->toDateString(),
                 'reason' => 'Family wedding in Sylhet',
             ]);
+        }
+
+        // Something under the bell on a visitor's first look.
+        $biz = \App\Models\Business::find($business);
+        $owner = $biz ? User::find($biz->owner_id) : null;
+        if ($owner) {
+            $notify = app(\App\Services\NotifyService::class);
+            $notify->user($owner, $biz, 'Welcome to Rahim Traders', 'Every app is on the Apps page. Switch apps on or off in Settings, Apps; staff only see what their role allows.', '/app/home');
+            if ($employees) {
+                $notify->user($owner, $biz, 'Leave request: ' . $employees[1]['name'], 'Annual leave next Monday and Tuesday. Decide it in Approvals.', '/app/approvals', 'approval');
+            }
         }
     }
 

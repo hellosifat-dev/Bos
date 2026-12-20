@@ -26,6 +26,8 @@ class AccountingService
         ['1010', 'Bank', 'asset', 'bank'],
         ['1100', 'Accounts Receivable', 'asset', 'receivable'],
         ['1200', 'Inventory', 'asset', 'inventory'],
+        ['1500', 'Fixed Assets', 'asset', 'fixed_assets'],
+        ['1510', 'Accumulated Depreciation', 'asset', 'accumulated_depreciation'],
         ['2000', 'Accounts Payable', 'liability', 'payable'],
         ['2100', 'Sales Tax Payable', 'liability', 'tax_payable'],
         ['2200', 'Payroll Deductions Payable', 'liability', 'payroll_liabilities'],
@@ -34,25 +36,39 @@ class AccountingService
         ['3200', 'Retained Earnings', 'equity', 'retained_earnings'],
         ['4000', 'Sales Revenue', 'income', 'sales'],
         ['4100', 'Sales Returns', 'income', 'sales_returns'],
+        ['4200', 'Service Revenue', 'income', 'service_revenue'],
         ['4900', 'Other Income', 'income', null],
         ['5000', 'Cost of Goods Sold', 'expense', 'cogs'],
         ['5100', 'Inventory Adjustments', 'expense', 'inventory_adjustments'],
+        ['5200', 'Purchase Returns & Discounts', 'expense', 'purchase_returns'],
         ['6000', 'Salaries & Wages', 'expense', 'salaries'],
         ['6100', 'Rent', 'expense', null],
         ['6200', 'Utilities', 'expense', null],
         ['6300', 'Office Supplies', 'expense', null],
         ['6400', 'Marketing', 'expense', null],
+        ['6800', 'Depreciation', 'expense', 'depreciation'],
         ['6900', 'General Expenses', 'expense', 'general_expense'],
     ];
 
-    /** Create the default chart of accounts for a business (idempotent). */
+    /**
+     * Create the default chart of accounts for a business (idempotent).
+     * A business that already has a chart gets only the system accounts it is
+     * missing, so new features find their accounts without touching old ones.
+     */
     public function ensureChart(Business $business): void
     {
-        if (Account::withoutGlobalScopes()->where('business_id', $business->id)->exists()) {
-            return;
-        }
+        $existing = Account::withoutGlobalScopes()->where('business_id', $business->id);
+        $hasChart = (clone $existing)->exists();
+        $keys = $hasChart ? (clone $existing)->whereNotNull('system_key')->pluck('system_key')->all() : [];
+        $codes = $hasChart ? (clone $existing)->pluck('code')->all() : [];
 
         foreach (self::DEFAULT_CHART as [$code, $name, $type, $key]) {
+            if ($hasChart && ($key === null || in_array($key, $keys, true))) {
+                continue;
+            }
+            if (in_array($code, $codes, true)) {
+                $code = $this->freeCode($business, $code);
+            }
             Account::withoutGlobalScopes()->create([
                 'tenant_id'   => $business->tenant_id,
                 'business_id' => $business->id,
@@ -66,10 +82,26 @@ class AccountingService
 
     public function account(Business $business, string $key): Account
     {
-        $this->ensureChart($business);
+        $find = fn () => Account::withoutGlobalScopes()
+            ->where('business_id', $business->id)->where('system_key', $key)->first();
 
-        return Account::withoutGlobalScopes()
-            ->where('business_id', $business->id)->where('system_key', $key)->firstOrFail();
+        if (!$account = $find()) {
+            $this->ensureChart($business);
+            $account = $find();
+        }
+
+        return $account ?? throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(Account::class);
+    }
+
+    /** The next unused account code after the given one. */
+    private function freeCode(Business $business, string $code): string
+    {
+        $used = Account::withoutGlobalScopes()->where('business_id', $business->id)->pluck('code')->all();
+        $n = (int) $code;
+        while (in_array((string) $n, $used, true)) {
+            $n++;
+        }
+        return (string) $n;
     }
 
     /**

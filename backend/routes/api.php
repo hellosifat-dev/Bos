@@ -1,6 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AppController;
+use App\Http\Controllers\Api\V1\ApprovalController;
 use App\Http\Controllers\Api\V1\AuditLogController;
+use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BranchController;
 use App\Http\Controllers\Api\V1\BusinessController;
@@ -96,6 +100,15 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
         Route::middleware(['tenant', 'business'])->group(function () {
 
             Route::get('dashboard/stats', [DashboardController::class, 'stats']);
+
+            // Apps, search, notifications and the approvals inbox
+            Route::get('apps',  [AppController::class, 'index']);
+            Route::put('apps',  [AppController::class, 'update']);   // owner or businesses.edit (checked in controller)
+            Route::get('search', [SearchController::class, 'index'])->middleware('throttle:60,1');
+            Route::get('notifications',            [NotificationController::class, 'index']);
+            Route::post('notifications/read-all',  [NotificationController::class, 'readAll']);
+            Route::post('notifications/{id}/read', [NotificationController::class, 'read']);
+            Route::get('approvals', [ApprovalController::class, 'index']);
 
             // Branches
             Route::get('branches',          [BranchController::class, 'index'])->middleware('permission:view,branches');

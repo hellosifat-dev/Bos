@@ -27,12 +27,16 @@ class BusinessService
 
         $address = $data['address'] ?? null;
 
+        // Several types may be chosen; the first is kept as the primary type.
+        $types = array_values(array_unique($data['business_types'] ?? array_filter([$data['business_type'] ?? null]))) ?: ['other'];
+
         $business = Business::create([
             'tenant_id' => $tenant->id,
             'name' => $data['name'],
             'slug' => $slug,
             'legal_name' => $data['legal_name'] ?? null,
-            'business_type' => $data['business_type'] ?? null,
+            'business_type' => $types[0],
+            'business_types' => $types,
             'industry' => $data['industry'] ?? null,
             'email' => $data['email'] ?? null,
             'phone' => $data['phone'] ?? null,
@@ -50,7 +54,7 @@ class BusinessService
             'setup_progress' => 8,
             'setup_steps' => $setupSteps,
             'owner_id' => $owner->id,
-            'modules_enabled' => ['dashboard', 'users', 'branches', 'roles'],
+            'modules_enabled' => null, // apps follow the business types (AppRegistry)
         ]);
 
         // Create headquarters branch
@@ -81,7 +85,23 @@ class BusinessService
             $data['slug'] = $this->generateSlug($data['name'], $business->tenant_id, $business->id);
         }
 
+        $registry = app(AppRegistry::class);
+        $oldTypes = $registry->typesOf($business);
+        if (isset($data['business_types'])) {
+            $data['business_types'] = array_values(array_unique($data['business_types']));
+            $data['business_type'] = $data['business_types'][0];
+        } elseif (isset($data['business_type'])) {
+            // Changing only the primary type keeps the other chosen types.
+            $data['business_types'] = array_values(array_unique(array_merge(
+                [$data['business_type']], array_diff($oldTypes, [$business->business_type])
+            )));
+        }
+
         $business->update($data);
+
+        if (isset($data['business_types'])) {
+            $registry->enableForNewTypes($business, $oldTypes, $data['business_types']);
+        }
 
         $this->markSetupStepComplete($business, 'basic_info');
 

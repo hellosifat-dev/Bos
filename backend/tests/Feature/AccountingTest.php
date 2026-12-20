@@ -17,7 +17,7 @@ class AccountingTest extends TestCase
         $h = $this->ownerWithBusiness();
 
         $accounts = collect($this->getJson('/api/v1/accounts?all=1', $h)->assertOk()->json('data'))->keyBy('system_key');
-        $this->assertCount(21, $this->getJson('/api/v1/accounts?all=1', $h)->json('data'));
+        $this->assertCount(count(\App\Services\AccountingService::DEFAULT_CHART), $this->getJson('/api/v1/accounts?all=1', $h)->json('data'));
 
         // Opening stock: Dr Inventory 10 / Cr Opening equity 10
         $cola = $this->postJson('/api/v1/products', [

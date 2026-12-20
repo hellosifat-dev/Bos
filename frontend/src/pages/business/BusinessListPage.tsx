@@ -40,7 +40,7 @@ export function BusinessListPage() {
       switchBusinessContext(res.data.data.business, res.data.data.permissions)
       setSwitchTarget(null)
       toast.success(`Switched to ${res.data.data.business.name}`)
-      navigate('/app/dashboard')
+      navigate('/app/home')
     },
     onError: (err: unknown) => toast.error(getErrorMessage(err, 'Failed to switch business.')),
   })
@@ -115,7 +115,7 @@ export function BusinessListPage() {
                 <Badge variant={statusVariant[biz.status] ?? 'default'} dot>
                   {biz.status}
                 </Badge>
-                <span className="text-xs text-gray-400 capitalize">{biz.business_type?.replace('_', ' ')}</span>
+                <span className="text-xs text-gray-400 capitalize">{(biz.business_types?.length ? biz.business_types : [biz.business_type]).filter(Boolean).map((t) => t.replace('_', ' ')).join(', ')}</span>
               </div>
 
               <div className="mt-4 flex gap-2">

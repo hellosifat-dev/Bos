@@ -13,7 +13,9 @@ class StoreBusinessRequest extends FormRequest
         return [
             'name'          => 'required|string|max:255',
             'legal_name'    => 'nullable|string|max:255',
-            'business_type' => 'required|in:retail,ecommerce,wholesale,b2b,restaurant,service,manufacturing,corporate,multi_branch,subscription,other',
+            'business_type' => 'required_without:business_types|nullable|in:retail,ecommerce,wholesale,b2b,restaurant,service,manufacturing,pharmacy,corporate,multi_branch,subscription,other',
+            'business_types'   => 'required_without:business_type|array|min:1|max:12',
+            'business_types.*' => 'distinct|in:retail,ecommerce,wholesale,b2b,restaurant,service,manufacturing,pharmacy,corporate,multi_branch,subscription,other',
             'email'         => 'nullable|email',
             'phone'         => 'nullable|string',
             'address'       => 'nullable|array',

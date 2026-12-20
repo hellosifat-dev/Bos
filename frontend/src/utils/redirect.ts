@@ -1,6 +1,6 @@
 import type { Location } from 'react-router-dom'
 
-const DEFAULT_TARGET = '/app/dashboard'
+const DEFAULT_TARGET = '/app/home'
 
 /** Only allow in-app paths (no protocol-relative or external URLs). */
 export function safeRedirect(target: unknown, fallback = DEFAULT_TARGET): string {

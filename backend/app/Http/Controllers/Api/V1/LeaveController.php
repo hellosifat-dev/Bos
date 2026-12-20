@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\LeaveRequest;
 use App\Services\AuditService;
+use App\Services\NotifyService;
 use App\Support\BusinessScope;
 use App\Services\HrService;
 use Illuminate\Http\JsonResponse;
@@ -50,6 +51,12 @@ class LeaveController extends Controller
 
         $leave = $this->hr->requestLeave(app('current_business'), $data);
         $this->audit->record('create', 'leave', $leave->id, null, $data);
+        app(NotifyService::class)->permission(
+            app('current_business'), 'leave.approve',
+            'Leave request: ' . ($leave->employee?->name ?? 'employee'),
+            ucfirst($leave->type) . " leave, {$leave->start_date->format('j M')} to {$leave->end_date->format('j M')}.",
+            '/app/approvals', $request->user()->id, 'approval',
+        );
 
         return response()->json(['success' => true, 'message' => 'Leave requested.', 'data' => $leave->load('employee:id,name')], 201);
     }
@@ -75,6 +82,14 @@ class LeaveController extends Controller
 
         $leave = $this->hr->review($leave, $approve, $note);
         $this->audit->record($approve ? 'approve' : 'reject', 'leave', $leave->id);
+        $employeeUser = $leave->employee?->user_id ? \App\Models\User::find($leave->employee->user_id) : null;
+        if ($employeeUser && $employeeUser->id !== $request->user()->id) {
+            app(NotifyService::class)->user(
+                $employeeUser, app('current_business'),
+                $approve ? 'Your leave was approved' : 'Your leave was not approved',
+                $note, '/app/leave', $approve ? 'success' : 'warning',
+            );
+        }
 
         return response()->json(['success' => true, 'message' => $approve ? 'Leave approved.' : 'Leave rejected.', 'data' => $leave]);
     }

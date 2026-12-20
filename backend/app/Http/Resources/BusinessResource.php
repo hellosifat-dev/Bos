@@ -15,6 +15,7 @@ class BusinessResource extends JsonResource
             'legal_name'          => $this->legal_name,
             'slug'                => $this->slug,
             'business_type'       => $this->business_type,
+            'business_types'      => app(\App\Services\AppRegistry::class)->typesOf($this->resource),
             'email'               => $this->email,
             'phone'               => $this->phone,
             'address'             => $this->address,

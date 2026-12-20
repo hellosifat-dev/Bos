@@ -61,6 +61,9 @@ const JournalPage  = lazyNamed(() => import('@/pages/accounting/JournalPage'), '
 const ExpensesPage = lazyNamed(() => import('@/pages/accounting/ExpensesPage'), 'ExpensesPage')
 const ReportsPage  = lazyNamed(() => import('@/pages/accounting/ReportsPage'), 'ReportsPage')
 const InventoryPage  = lazyNamed(() => import('@/pages/inventory/InventoryPage'), 'InventoryPage')
+const AppsHomePage     = lazyNamed(() => import('@/pages/home/AppsHomePage'), 'AppsHomePage')
+const ApprovalsPage    = lazyNamed(() => import('@/pages/approvals/ApprovalsPage'), 'ApprovalsPage')
+const AppsSettingsPage = lazyNamed(() => import('@/pages/settings/AppsSettingsPage'), 'AppsSettingsPage')
 
 /** Route element guarded by a permission slug. */
 const guard = (permission: string, el: React.ReactNode) => (
@@ -103,7 +106,9 @@ export const router = createBrowserRouter([
       // Pathless layout route: page errors and failed lazy chunks render inside the app shell.
       errorElement: <RouteError />,
       children: [
-      { index: true, element: <Navigate to="/app/dashboard" replace /> },
+      { index: true, element: <Navigate to="/app/home" replace /> },
+      { path: 'home',      element: <Wrap><AppsHomePage /></Wrap> },
+      { path: 'approvals', element: <Wrap><ApprovalsPage /></Wrap> },
 
       {
         path: 'dashboard',
@@ -248,6 +253,7 @@ export const router = createBrowserRouter([
 
       // Account security
       { path: 'settings/security', element: <Wrap><SecurityPage /></Wrap> },
+      { path: 'settings/apps',     element: <Wrap><AppsSettingsPage /></Wrap> },
 
       // Audit logs
       {
@@ -266,7 +272,7 @@ export const router = createBrowserRouter([
   },
 
   // ── Root redirect ─────────────────────────────────────────────────────────
-  { path: '/',  element: <Navigate to="/app/dashboard" replace />, errorElement: <RouteError /> },
+  { path: '/',  element: <Navigate to="/app/home" replace />, errorElement: <RouteError /> },
   { path: '*',  element: <StandaloneNotFound /> },
 ])
 

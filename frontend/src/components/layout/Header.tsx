@@ -1,10 +1,12 @@
 import { Fragment } from 'react'
 import { Menu, Transition } from '@headlessui/react'
-import { ChevronDown, Menu as MenuIcon, Building2, LogOut, User, Settings } from 'lucide-react'
+import { ChevronDown, Menu as MenuIcon, Building2, LogOut, User, Settings, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
 import { useAuth } from '@/hooks/useAuth'
+import { NotificationBell } from './NotificationBell'
+import { CommandPalette, openCommandPalette } from './CommandPalette'
 
 interface HeaderProps {
   onMobileMenuOpen: () => void
@@ -50,6 +52,20 @@ export function Header({ onMobileMenuOpen, sidebarCollapsed }: HeaderProps) {
       </button>
 
       <div className="ml-auto flex items-center gap-2">
+        {currentBusiness && (
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label="Search (Ctrl+K)"
+            className="flex h-9 items-center gap-2 rounded-lg border border-gray-200 px-2.5 text-sm text-gray-500 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 sm:w-56"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden flex-1 text-left sm:inline">Search…</span>
+            <kbd className="hidden rounded border border-gray-200 px-1 text-[11px] text-gray-400 md:inline">Ctrl K</kbd>
+          </button>
+        )}
+        <NotificationBell />
+        <CommandPalette />
         {/* User menu */}
         <Menu as="div" className="relative">
           <Menu.Button className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-100" aria-label="Account menu">

@@ -18,6 +18,7 @@ class Business extends Model
         'slug',
         'legal_name',
         'business_type',
+        'business_types',
         'industry',
         'registration_number',
         'tax_number',
@@ -55,6 +56,7 @@ class Business extends Model
             'setup_completed_at' => 'datetime',
             'settings' => 'array',
             'modules_enabled' => 'array',
+            'business_types' => 'array',
             'setup_progress' => 'integer',
         ];
     }

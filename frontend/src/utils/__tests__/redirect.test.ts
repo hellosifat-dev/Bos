@@ -9,7 +9,7 @@ describe('safeRedirect', () => {
   it.each([undefined, null, 42, '', 'https://evil.test', '//evil.test/app', '/\\evil.test', '/login', 'app/orders'])(
     'falls back for %j',
     (target) => {
-      expect(safeRedirect(target)).toBe('/app/dashboard')
+      expect(safeRedirect(target)).toBe('/app/home')
     },
   )
 })
@@ -26,6 +26,6 @@ describe('redirectTarget', () => {
 
   it('falls back to ?from= and validates it', () => {
     expect(redirectTarget({ state: null, search: '?from=%2Fapp%2Freports' })).toBe('/app/reports')
-    expect(redirectTarget({ state: null, search: '?from=https%3A%2F%2Fevil.test' })).toBe('/app/dashboard')
+    expect(redirectTarget({ state: null, search: '?from=https%3A%2F%2Fevil.test' })).toBe('/app/home')
   })
 })
