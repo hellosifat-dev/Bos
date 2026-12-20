@@ -75,7 +75,8 @@ class BusinessScope
         }
 
         $held = app(PermissionService::class)->getUserPermissions($actor, self::business()->id);
-        $requested = Permission::whereIn('id', $permissionIds)->pluck('slug');
+        // Permissions of switched-off apps give nothing in this business, so they are not compared.
+        $requested = app(\App\Services\AppRegistry::class)->filterPermissions(self::business(), Permission::whereIn('id', $permissionIds)->pluck('slug'));
         $missing = $requested->diff($held)->values();
 
         if ($missing->isNotEmpty()) {

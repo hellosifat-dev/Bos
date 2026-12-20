@@ -130,6 +130,7 @@ class RoleSeeder extends Seeder
                     'salary.view', 'salary.create', 'salary.edit', 'salary.manage',
                     'payroll.view', 'payroll.create', 'payroll.edit', 'payroll.delete', 'payroll.approve', 'payroll.export',
                     'commission.view', 'commission.create', 'commission.manage',
+                    'notices.*', 'calendar.*', 'documents.view', 'documents.create', 'shifts.delete', 'assets.view',
                     'reports.view', 'reports.export',
                 ],
             ],
@@ -146,7 +147,7 @@ class RoleSeeder extends Seeder
                     'payroll.view', 'payroll.approve', 'payroll.export',
                     'suppliers.view', 'purchasing.view', 'purchasing.create', 'purchasing.pay', 'purchasing.export',
                     'reports.view', 'reports.export', 'reports.print',
-                    'analytics.view',
+                    'analytics.view', 'assets.view', 'assets.manage', 'documents.view',
                 ],
             ],
             // Job roles: each gets every tool of its area.
@@ -188,7 +189,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Plans projects and tasks and follows the team\'s work.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['employees.view', 'attendance.view', 'leave.view', 'expenses.view', 'expenses.create', 'reports.view', 'reports.export'],
+                'permissions' => ['projects.*', 'tasks.*', 'calendar.view', 'calendar.create', 'calendar.edit', 'notices.view', 'documents.view', 'documents.create', 'customers.view', 'employees.view', 'attendance.view', 'leave.view', 'expenses.view', 'expenses.create', 'reports.view', 'reports.export'],
             ],
             [
                 'name'        => 'Office Admin',
@@ -196,7 +197,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Keeps the office running: attendance, leave, notices, assets and documents.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['employees.view', 'employees.create', 'employees.edit', 'attendance.*', 'leave.view', 'leave.create', 'shifts.view', 'expenses.view', 'expenses.create', 'branches.view', 'settings.view', 'reports.view'],
+                'permissions' => ['notices.*', 'calendar.*', 'documents.*', 'assets.*', 'shifts.*', 'employees.view', 'employees.create', 'employees.edit', 'attendance.*', 'leave.view', 'leave.create', 'tasks.view', 'tasks.create', 'expenses.view', 'expenses.create', 'branches.view', 'settings.view', 'reports.view'],
             ],
             [
                 'name'        => 'Support Agent',
@@ -239,6 +240,8 @@ class RoleSeeder extends Seeder
                 'permissions' => [
                     'attendance.view', 'attendance.create',
                     'leave.view', 'leave.create',
+                    'projects.view', 'tasks.view', 'tasks.create', 'tasks.edit',
+                    'notices.view', 'calendar.view', 'calendar.create', 'documents.view',
                 ],
             ],
         ];

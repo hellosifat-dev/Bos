@@ -45,6 +45,16 @@ use App\Http\Controllers\Api\V1\PosController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\UnitController;
 use App\Http\Controllers\Api\V1\WarehouseController;
+use App\Http\Controllers\Api\V1\AssetController;
+use App\Http\Controllers\Api\V1\CalendarController;
+use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\EventController;
+use App\Http\Controllers\Api\V1\HolidayController;
+use App\Http\Controllers\Api\V1\NoticeController;
+use App\Http\Controllers\Api\V1\ProjectController;
+use App\Http\Controllers\Api\V1\SelfServiceController;
+use App\Http\Controllers\Api\V1\ShiftController;
+use App\Http\Controllers\Api\V1\TaskController;
 use Illuminate\Support\Facades\Route;
 
 /** Register permission-guarded CRUD routes for a business-scoped resource. */
@@ -123,6 +133,9 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::post('notifications/read-all',  [NotificationController::class, 'readAll']);
             Route::post('notifications/{id}/read', [NotificationController::class, 'read']);
             Route::get('approvals', [ApprovalController::class, 'index']);
+            Route::get('me/overview', [SelfServiceController::class, 'overview']);
+            Route::get('me/payslips', [SelfServiceController::class, 'payslips']);
+            Route::get('team', [SelfServiceController::class, 'team']);
 
             // Branches
             Route::get('branches',          [BranchController::class, 'index'])->middleware('permission:view,branches');
@@ -212,6 +225,59 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::put('loyalty/settings',         [LoyaltyController::class, 'updateSettings'])->middleware('permission:manage,loyalty');
             Route::post('loyalty/adjust',          [LoyaltyController::class, 'adjust'])->middleware('permission:edit,loyalty');
             Route::get('loyalty/customers/{id}',   [LoyaltyController::class, 'history'])->middleware('permission:view,customers');
+
+            // ── Office: projects, tasks, notices, calendar, documents, assets, shifts ──
+            crud('projects', ProjectController::class, 'projects');
+            Route::get('projects/{id}/summary', [ProjectController::class, 'summary'])->middleware('permission:view,projects');
+
+            Route::get('tasks/timesheet', [TaskController::class, 'timesheet'])->middleware('permission:view,tasks');
+            crud('tasks', TaskController::class, 'tasks');
+            Route::post('tasks/{id}/move',                     [TaskController::class, 'move'])->middleware('permission:edit,tasks');
+            Route::post('tasks/{id}/checklist',                [TaskController::class, 'addChecklist'])->middleware('permission:edit,tasks');
+            Route::put('tasks/{id}/checklist/{itemId}',        [TaskController::class, 'updateChecklist'])->middleware('permission:edit,tasks');
+            Route::delete('tasks/{id}/checklist/{itemId}',     [TaskController::class, 'deleteChecklist'])->middleware('permission:edit,tasks');
+            Route::post('tasks/{id}/comments',                 [TaskController::class, 'comment'])->middleware('permission:view,tasks');
+            Route::delete('tasks/{id}/comments/{commentId}',   [TaskController::class, 'deleteComment'])->middleware('permission:view,tasks');
+            Route::post('tasks/{id}/time',                     [TaskController::class, 'logTime'])->middleware('permission:edit,tasks');
+            Route::delete('tasks/{id}/time/{logId}',           [TaskController::class, 'deleteTime'])->middleware('permission:edit,tasks');
+            Route::post('tasks/{id}/attachments',              [TaskController::class, 'attach'])->middleware('permission:edit,tasks');
+
+            Route::get('notices/unread-count', [NoticeController::class, 'unreadCount'])->middleware('permission:view,notices');
+            crud('notices', NoticeController::class, 'notices');
+            Route::post('notices/{id}/read',   [NoticeController::class, 'markRead'])->middleware('permission:view,notices');
+            Route::get('notices/{id}/reads',   [NoticeController::class, 'reads'])->middleware('permission:create,notices');
+
+            Route::get('calendar', [CalendarController::class, 'feed'])->middleware('permission:view,calendar');
+            crud('events', EventController::class, 'calendar');
+            Route::post('events/{id}/respond', [EventController::class, 'respond'])->middleware('permission:view,calendar');
+            Route::get('holidays',         [HolidayController::class, 'index'])->middleware('permission:view,calendar');
+            Route::post('holidays',        [HolidayController::class, 'store'])->middleware('permission:manage,calendar');
+            Route::put('holidays/{id}',    [HolidayController::class, 'update'])->middleware('permission:manage,calendar');
+            Route::delete('holidays/{id}', [HolidayController::class, 'destroy'])->middleware('permission:manage,calendar');
+
+            Route::get('document-folders',         [DocumentController::class, 'folders'])->middleware('permission:view,documents');
+            Route::post('document-folders',        [DocumentController::class, 'storeFolder'])->middleware('permission:create,documents');
+            Route::put('document-folders/{id}',    [DocumentController::class, 'updateFolder'])->middleware('permission:create,documents');
+            Route::delete('document-folders/{id}', [DocumentController::class, 'destroyFolder'])->middleware('permission:delete,documents');
+            Route::get('documents',                [DocumentController::class, 'index'])->middleware('permission:view,documents');
+            Route::post('documents',               [DocumentController::class, 'store'])->middleware('permission:create,documents');
+            Route::get('documents/{id}/download',  [DocumentController::class, 'download']);   // checked inside: folder roles or task access
+            Route::delete('documents/{id}',        [DocumentController::class, 'destroy']);    // checked inside: own file, or delete rights
+
+            Route::get('assets/stats',                  [AssetController::class, 'stats'])->middleware('permission:view,assets');
+            Route::get('assets/depreciation',           [AssetController::class, 'depreciationRuns'])->middleware('permission:view,assets');
+            Route::get('assets/depreciation/preview',   [AssetController::class, 'depreciationPreview'])->middleware('permission:view,assets');
+            Route::post('assets/depreciation',          [AssetController::class, 'runDepreciation'])->middleware('permission:manage,assets');
+            crud('assets', AssetController::class, 'assets');
+            Route::post('assets/{id}/assign',      [AssetController::class, 'assign'])->middleware('permission:edit,assets');
+            Route::post('assets/{id}/return',      [AssetController::class, 'takeBack'])->middleware('permission:edit,assets');
+            Route::post('assets/{id}/maintenance', [AssetController::class, 'maintenance'])->middleware('permission:edit,assets');
+            Route::post('assets/{id}/retire',      [AssetController::class, 'retire'])->middleware('permission:manage,assets');
+
+            Route::get('roster',            [ShiftController::class, 'roster'])->middleware('permission:view,shifts');
+            Route::put('roster',            [ShiftController::class, 'saveRoster'])->middleware('permission:manage,shifts');
+            Route::post('roster/copy-week', [ShiftController::class, 'copyWeek'])->middleware('permission:manage,shifts');
+            crud('shifts', ShiftController::class, 'shifts');
 
             // ── Sales commission ────────────────────────────────────────
             crud('commission-rules', CommissionRuleController::class, 'commission');
