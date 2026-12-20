@@ -7,7 +7,7 @@ import {
   Calculator, Receipt, BookOpen, NotebookPen, BarChart3, LayoutGrid, Inbox, ToggleRight,
   Truck, FileSpreadsheet, Factory, PieChart, Handshake, Kanban, UserPlus, ListChecks, FileSignature,
   Megaphone, Ticket, UsersRound, Send, Gift, HandCoins, Wallet,
-  Sun, FolderKanban, CheckSquare, Timer, Newspaper, CalendarDays, FolderOpen, Monitor, Clock, LifeBuoy,
+  Sun, FolderKanban, CheckSquare, Timer, Newspaper, CalendarDays, FolderOpen, Monitor, Clock, LifeBuoy, UtensilsCrossed, ChefHat, CalendarClock,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
@@ -64,6 +64,13 @@ export const navItems: NavItem[] = [
       { label: 'Loyalty points', icon: Gift, href: '/app/marketing/loyalty', module: 'loyalty' },
     ],
   },
+  {
+    label: 'Restaurant', icon: UtensilsCrossed, children: [
+      { label: 'Floor', icon: UtensilsCrossed, href: '/app/floor', module: 'tables' },
+      { label: 'Kitchen', icon: ChefHat, href: '/app/kitchen', module: 'kitchen' },
+    ],
+  },
+  { label: 'Appointments', icon: CalendarClock, href: '/app/appointments', module: 'appointments' },
   { label: 'Support desk', icon: LifeBuoy, href: '/app/support', module: 'support' },
   {
     label: 'Products', icon: Package, children: [

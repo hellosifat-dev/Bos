@@ -102,6 +102,18 @@ return [
             'modules' => ['assets'],
             'types' => $all,
         ],
+        'restaurant' => [
+            'label' => 'Restaurant', 'group' => 'Sell', 'icon' => 'utensils', 'href' => '/app/floor',
+            'description' => 'Floor plan with tables, tabs per table, a kitchen screen and split bills.',
+            'modules' => ['tables', 'kitchen'],
+            'types' => ['restaurant'],
+        ],
+        'appointments' => [
+            'label' => 'Appointments', 'group' => 'Sell', 'icon' => 'calendar-clock', 'href' => '/app/appointments',
+            'description' => 'Bookings with your staff for each service, a day view for the front desk, and payment at the till.',
+            'modules' => ['appointments'],
+            'types' => ['service'],
+        ],
         'support' => [
             'label' => 'Support desk', 'group' => 'Sell', 'icon' => 'life-buoy', 'href' => '/app/support',
             'description' => 'Customer tickets and staff requests, with answer-by times, replies and internal notes.',

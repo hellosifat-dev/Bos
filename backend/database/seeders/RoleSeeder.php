@@ -53,6 +53,7 @@ class RoleSeeder extends Seeder
                     'leave.view', 'leave.approve', 'leave.reject',
                     'reports.view', 'reports.export',
                     'expenses.view', 'expenses.create', 'expenses.approve',
+                    'tables.*', 'kitchen.*', 'appointments.*',
                 ],
             ],
             [
@@ -229,7 +230,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Sees kitchen orders and marks them ready.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['orders.view', 'pos.view', 'products.view'],
+                'permissions' => ['kitchen.*', 'tables.view', 'products.view'],
             ],
             [
                 'name'        => 'Receptionist',
@@ -237,7 +238,23 @@ class RoleSeeder extends Seeder
                 'description' => 'Greets customers, books appointments and takes payments at the front desk.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['customers.view', 'customers.create', 'customers.edit', 'pos.view', 'pos.create', 'orders.view', 'payments.view', 'payments.create'],
+                'permissions' => ['appointments.view', 'appointments.create', 'appointments.edit', 'appointments.delete', 'appointments.pay', 'customers.view', 'customers.create', 'customers.edit', 'pos.view', 'pos.create', 'orders.view', 'payments.view', 'payments.create'],
+            ],
+            [
+                'name'        => 'Waiter',
+                'slug'        => 'waiter',
+                'description' => 'Seats guests, takes orders at the table, sends them to the kitchen and takes payment.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['tables.view', 'tables.create', 'tables.edit', 'tables.pay', 'kitchen.view', 'customers.view', 'customers.create', 'products.view', 'pos.view'],
+            ],
+            [
+                'name'        => 'Service Staff',
+                'slug'        => 'service_staff',
+                'description' => 'Stylist, therapist or technician: sees bookings and marks visits.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['appointments.view', 'appointments.edit', 'customers.view'],
             ],
             [
                 'name'        => 'Employee',

@@ -72,7 +72,10 @@ class DemoReset extends Command
                 'Authorization' => 'Bearer ' . $owner->createToken('demo-seed')->plainTextToken,
                 'X-Tenant-ID'   => (string) $owner->tenants()->value('tenants.id'),
             ];
+            // The demo owner runs three businesses: the shop, a restaurant and a salon.
+            \App\Models\Tenant::whereKey($this->headers['X-Tenant-ID'])->update(['max_businesses' => 5]);
             $this->seedShop($tz);
+            $this->seedTypePacks($tz);
         } finally {
             Carbon::setTestNow();
         }
@@ -759,6 +762,190 @@ class DemoReset extends Command
      * Support desk: categories, two weeks of customer tickets in every state
      * (some answered late, two late right now) and requests from staff.
      */
+    /** Two more businesses under the same owner: a restaurant and a salon, each switched on by its type. */
+    private function seedTypePacks(string $tz): void
+    {
+        $resume = Carbon::now();
+        $base = $this->realNow->copy();
+        $at = fn (float $hoursAgo) => Carbon::setTestNow($base->copy()->subMinutes((int) round($hoursAgo * 60)));
+        $shop = $this->headers['X-Business-ID'];
+        $roles = null;
+        $role = function (string $slug) use (&$roles) {
+            $roles ??= collect($this->api('GET', 'roles?per_page=100')['data']);
+            return $roles->firstWhere('slug', $slug)['id'] ?? null;
+        };
+        $hire = function (string $name, string $email, string $slug) use ($role): ?int {
+            $this->try('POST', 'users', ['name' => $name, 'email' => $email, 'password' => bin2hex(random_bytes(12)), 'role_id' => $role($slug)]);
+            return User::where('email', $email)->value('id');
+        };
+
+        // ---------- Rahim Kitchen: tables, a menu with add-ons, tabs through the day ----------
+        $at(30);
+        $kitchen = $this->api('POST', 'businesses', [
+            'name' => 'Rahim Kitchen', 'legal_name' => 'Rahim Kitchen', 'business_types' => ['restaurant'],
+            'country' => 'BD', 'currency' => 'BDT', 'timezone' => $tz, 'phone' => '+880 1700-000033',
+        ])['data']['id'];
+        $this->headers['X-Business-ID'] = (string) $kitchen;
+        $roles = null;
+        $jamal = $hire('Jamal Hossain', 'jamal@rahimkitchen.test', 'waiter');
+        $hire('Babul Mia', 'babul@rahimkitchen.test', 'kitchen_staff');
+
+        foreach ([['T1', 'Main hall', 2], ['T2', 'Main hall', 4], ['T3', 'Main hall', 4], ['T4', 'Main hall', 6], ['T5', 'Main hall', 2], ['T6', 'Main hall', 8],
+                  ['R1', 'Rooftop', 4], ['R2', 'Rooftop', 4], ['R3', 'Rooftop', 6]] as $i => [$name, $area, $seats]) {
+            $tables[$name] = $this->api('POST', 'dining-tables', ['name' => $name, 'area' => $area, 'seats' => $seats, 'position' => $i])['data']['id'];
+        }
+        $cats = [];
+        foreach (['Rice and biryani', 'Curries', 'Snacks', 'Drinks', 'Desserts'] as $c) {
+            $cats[$c] = $this->api('POST', 'categories', ['name' => $c])['data']['id'];
+        }
+        // [name, sku, category, cost, price, add-ons]
+        $menu = [];
+        foreach ([
+            ['Kacchi Biryani', 'KACCHI', 'Rice and biryani', 190, 320, [['Extra mutton', 120], ['Borhani', 40], ['Egg', 20]]],
+            ['Chicken Biryani', 'CHK-BIR', 'Rice and biryani', 130, 240, [['Extra chicken', 80], ['Egg', 20]]],
+            ['Plain Polao', 'POLAO', 'Rice and biryani', 40, 90, []],
+            ['Beef Bhuna', 'BEEF-BH', 'Curries', 160, 280, [['Extra spicy', 0], ['Naan', 30]]],
+            ['Chicken Roast', 'CHK-RST', 'Curries', 110, 210, []],
+            ['Mixed Vegetables', 'VEG-MIX', 'Curries', 45, 120, []],
+            ['Beef Chap', 'BEEF-CHAP', 'Snacks', 120, 220, [['Naan', 30], ['Extra salad', 15]]],
+            ['Chicken Fry (2 pc)', 'CHK-FRY', 'Snacks', 90, 180, [['Cheese dip', 30]]],
+            ['Lemon Mint', 'LEM-MINT', 'Drinks', 25, 90, [['Less sugar', 0]]],
+            ['Borhani', 'BORHANI', 'Drinks', 20, 70, []],
+            ['Mineral Water', 'WATER', 'Drinks', 12, 25, []],
+            ['Firni', 'FIRNI', 'Desserts', 25, 80, []],
+            ['Mishti Doi', 'DOI', 'Desserts', 30, 90, []],
+        ] as [$name, $sku, $cat, $cost, $price, $opts]) {
+            $menu[$sku] = $this->api('POST', 'products', [
+                'name' => $name, 'sku' => $sku, 'category_id' => $cats[$cat], 'cost_price' => $cost, 'sell_price' => $price,
+                'tax_rate' => 5, 'track_stock' => false, 'options' => array_map(fn ($o) => ['name' => $o[0], 'price' => $o[1]], $opts),
+            ])['data']['id'];
+        }
+        $dish = fn (string $sku, float $qty = 1, array $opts = [], ?string $note = null) => ['product_id' => $menu[$sku], 'quantity' => $qty, 'options' => $opts, 'note' => $note];
+        $methods = ['cash', 'cash', 'card', 'mobile'];
+
+        // Earlier today: tables that came, ate and paid.
+        foreach ([
+            [6.5, 'T2', 3, [['KACCHI', 2, ['Borhani']], ['CHK-FRY', 1], ['LEM-MINT', 3]]],
+            [6.0, 'R1', 4, [['CHK-BIR', 3], ['BEEF-BH', 1], ['WATER', 2], ['FIRNI', 4]]],
+            [5.2, 'T5', 2, [['BEEF-CHAP', 2, ['Naan']], ['BORHANI', 2]]],
+            [4.5, 'T6', 7, [['KACCHI', 5, ['Egg']], ['CHK-RST', 2], ['VEG-MIX', 1], ['BORHANI', 7], ['DOI', 5]]],
+            [3.8, null, 1, [['CHK-BIR', 2], ['WATER', 1]], 'Phone order: Rafi'],
+            [3.0, 'T3', 4, [['POLAO', 2], ['BEEF-BH', 2, ['Extra spicy']], ['LEM-MINT', 4]], null, true],
+        ] as $i => $row) {
+            [$ago, $table, $guests, $lines] = $row;
+            $at($ago);
+            $tab = $this->try('POST', 'tabs', ['table_id' => $table ? $tables[$table] : null, 'guests' => $guests, 'label' => $row[4] ?? null, 'waiter_id' => $jamal])['data']['id'] ?? null;
+            if (!$tab) {
+                continue;
+            }
+            $this->try('POST', "tabs/{$tab}/items", ['items' => array_map(fn ($l) => $dish($l[0], $l[1], $l[2] ?? []), $lines), 'send' => true]);
+            $items = $this->try('GET', "tabs/{$tab}")['data']['items'] ?? [];
+            $at($ago - 0.3);
+            foreach ($items as $item) {
+                $this->try('PUT', "tab-items/{$item['id']}/status", ['status' => 'ready']);
+            }
+            $at($ago - 0.4);
+            foreach ($items as $item) {
+                $this->try('PUT', "tab-items/{$item['id']}/status", ['status' => 'served']);
+            }
+            $at($ago - 1.1);
+            if (!empty($row[5])) { // Split: two friends pay for their own plates.
+                $first = array_slice(array_column($items, 'id'), 0, 2);
+                $this->try('POST', "tabs/{$tab}/pay", ['item_ids' => $first, 'method' => 'mobile']);
+            }
+            $this->try('POST', "tabs/{$tab}/pay", ['method' => $methods[$i % 4]]);
+        }
+
+        // Right now: busy tables at every stage, so the floor and kitchen have something to show.
+        foreach ([
+            [1.1, 'T1', 2, [['BEEF-CHAP', 2, ['Naan']], ['LEM-MINT', 2]], 'served'],
+            [0.7, 'T4', 5, [['KACCHI', 3, ['Extra mutton']], ['CHK-BIR', 2], ['BORHANI', 5]], 'ready'],
+            [0.45, 'R2', 4, [['BEEF-BH', 2], ['POLAO', 3], ['CHK-FRY', 1, ['Cheese dip']]], 'preparing'],
+            [0.2, 'T2', 3, [['CHK-BIR', 2, [], 'Less spicy'], ['VEG-MIX', 1], ['WATER', 3]], 'sent'],
+            [0.15, null, 1, [['KACCHI', 1, ['Egg']], ['FIRNI', 1]], 'sent', 'Pick-up 8pm: Nadia'],
+            [0.05, 'R3', 6, [['CHK-RST', 2], ['VEG-MIX', 1]], 'new'],
+        ] as $row) {
+            [$ago, $table, $guests, $lines, $stage] = $row;
+            $at($ago);
+            $tab = $this->try('POST', 'tabs', ['table_id' => $table ? $tables[$table] : null, 'guests' => $guests, 'label' => $row[5] ?? null, 'waiter_id' => $jamal])['data']['id'] ?? null;
+            if (!$tab) {
+                continue;
+            }
+            $this->try('POST', "tabs/{$tab}/items", ['items' => array_map(fn ($l) => $dish($l[0], $l[1], $l[2] ?? [], $l[3] ?? null), $lines), 'send' => $stage !== 'new']);
+            $steps = ['preparing' => ['preparing'], 'ready' => ['preparing', 'ready'], 'served' => ['preparing', 'ready', 'served']][$stage] ?? [];
+            foreach ($steps as $n => $status) {
+                $at($ago - 0.1 * ($n + 1));
+                foreach ($this->try('GET', "tabs/{$tab}")['data']['items'] ?? [] as $item) {
+                    $this->try('PUT', "tab-items/{$item['id']}/status", ['status' => $status]);
+                }
+            }
+        }
+
+        // ---------- Glow Salon: services with durations, three people taking bookings ----------
+        $at(30);
+        $salon = $this->api('POST', 'businesses', [
+            'name' => 'Glow Salon', 'legal_name' => 'Glow Salon & Spa', 'business_types' => ['service', 'retail'],
+            'country' => 'BD', 'currency' => 'BDT', 'timezone' => $tz, 'phone' => '+880 1700-000044',
+        ])['data']['id'];
+        $this->headers['X-Business-ID'] = (string) $salon;
+        $roles = null;
+        $staff = ['Mitu' => $hire('Mitu Akter', 'mitu@glowsalon.test', 'service_staff'), 'Sabbir' => $hire('Sabbir Ahmed', 'sabbir@glowsalon.test', 'service_staff')];
+        $staff['Rina'] = $hire('Rina Das', 'rina@glowsalon.test', 'receptionist');
+        $this->try('PUT', 'appointments/settings', ['opens' => '10:00', 'closes' => '20:00', 'staff_ids' => [$staff['Mitu'], $staff['Sabbir']]]);
+
+        $cat = $this->api('POST', 'categories', ['name' => 'Services'])['data']['id'];
+        $shelf = $this->api('POST', 'categories', ['name' => 'Hair and skin care'])['data']['id'];
+        $svc = [];
+        foreach ([['Haircut', 'SV-CUT', 30, 400], ['Hair colour', 'SV-COLOR', 90, 2500], ['Facial', 'SV-FACIAL', 60, 1500],
+                  ['Beard trim', 'SV-BEARD', 20, 250], ['Manicure', 'SV-MANI', 45, 900], ['Hair spa', 'SV-SPA', 60, 1800]] as [$name, $sku, $min, $price]) {
+            $svc[$sku] = $this->api('POST', 'products', ['name' => $name, 'sku' => $sku, 'type' => 'service', 'category_id' => $cat, 'sell_price' => $price, 'duration_minutes' => $min])['data']['id'];
+        }
+        $retail = [];
+        foreach ([['Argan Hair Oil', 'GL-OIL', 420, 650], ['Herbal Shampoo', 'GL-SHMP', 260, 420]] as [$name, $sku, $cost, $price]) {
+            $retail[$sku] = $this->api('POST', 'products', ['name' => $name, 'sku' => $sku, 'category_id' => $shelf, 'cost_price' => $cost, 'sell_price' => $price, 'opening_stock' => 24])['data']['id'];
+        }
+        $clients = [];
+        foreach ([['Nabila Rahman', '+880 1711-200001'], ['Tasnim Chowdhury', '+880 1711-200002'], ['Imran Kabir', '+880 1711-200003'], ['Sadia Haque', '+880 1711-200004']] as [$n, $p]) {
+            $clients[] = $this->try('POST', 'customers', ['name' => $n, 'phone' => $p])['data']['id'] ?? null;
+        }
+
+        // Today's book in local time; the morning is done, the afternoon is still coming.
+        $local = $base->copy()->setTimezone($tz);
+        $slot = fn (int $dayOffset, string $hm) => $local->copy()->addDays($dayOffset)->setTimeFromTimeString($hm)->utc()->toIso8601String();
+        // [day, time, staff, service, client index or walk-in name, outcome]
+        foreach ([
+            [0, '10:00', 'Mitu', 'SV-FACIAL', 0, 'paid'], [0, '10:30', 'Sabbir', 'SV-CUT', 2, 'paid'], [0, '11:00', 'Sabbir', 'SV-BEARD', 'Walk-in: Fahim', 'paid'],
+            [0, '11:30', 'Mitu', 'SV-COLOR', 1, 'paid'], [0, '13:00', 'Sabbir', 'SV-CUT', 'Walk-in: Arman', 'no_show'],
+            [0, '15:00', 'Mitu', 'SV-MANI', 3, 'confirmed'], [0, '16:00', 'Sabbir', 'SV-SPA', 0, 'booked'], [0, '17:30', 'Mitu', 'SV-CUT', 'Walk-in: Lamia', 'booked'],
+            [0, '18:00', 'Sabbir', 'SV-BEARD', 2, 'booked'],
+            [1, '11:00', 'Mitu', 'SV-FACIAL', 1, 'booked'], [1, '12:00', 'Sabbir', 'SV-COLOR', 3, 'booked'], [1, '16:30', 'Mitu', 'SV-SPA', 'Walk-in: Joya', 'booked'],
+        ] as [$day, $time, $who, $service, $client, $outcome]) {
+            $starts = $slot($day, $time);
+            if ($day === 0 && Carbon::parse($starts)->isAfter($base) && in_array($outcome, ['paid', 'no_show'], true)) {
+                $outcome = 'booked'; // Early in the morning nothing has happened yet.
+            }
+            Carbon::setTestNow(Carbon::parse($starts)->min($base)->subHours(20));
+            $booking = $this->try('POST', 'appointments', array_filter([
+                'product_id' => $svc[$service], 'staff_id' => $staff[$who], 'starts_at' => $starts, 'status' => $outcome === 'confirmed' ? 'confirmed' : 'booked',
+                'customer_id' => is_int($client) ? $clients[$client] : null, 'contact_name' => is_string($client) ? substr($client, 9) : null,
+            ], fn ($v) => $v !== null))['data']['id'] ?? null;
+            if (!$booking) {
+                continue;
+            }
+            Carbon::setTestNow(Carbon::parse($starts)->addMinutes(50)->min($base));
+            if ($outcome === 'paid') {
+                $this->try('PUT', "appointments/{$booking}", ['status' => 'arrived']);
+                $extra = $service === 'SV-COLOR' ? [['product_id' => $retail['GL-SHMP'], 'quantity' => 1]] : [];
+                $this->try('POST', "appointments/{$booking}/checkout", ['items' => $extra, 'method' => is_int($client) ? 'card' : 'cash']);
+            } elseif ($outcome === 'no_show') {
+                $this->try('PUT', "appointments/{$booking}", ['status' => 'no_show']);
+            }
+        }
+
+        $this->headers['X-Business-ID'] = (string) $shop;
+        Carbon::setTestNow($resume);
+    }
+
     private function seedSupport(string $tz, array $trade, array $shoppers): void
     {
         // Hours are counted back from the real clock, not from the last seeded sale.

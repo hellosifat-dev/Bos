@@ -14,7 +14,7 @@ class Product extends Model
 
     protected $fillable = [
         'tenant_id', 'business_id', 'category_id', 'brand_id', 'unit_id', 'name', 'sku', 'barcode',
-        'description', 'type', 'cost_price', 'sell_price', 'tax_rate', 'track_stock', 'reorder_level', 'status',
+        'description', 'type', 'duration_minutes', 'options', 'cost_price', 'sell_price', 'tax_rate', 'track_stock', 'reorder_level', 'status',
     ];
 
     protected function casts(): array
@@ -25,6 +25,8 @@ class Product extends Model
             'tax_rate'      => 'decimal:2',
             'reorder_level' => 'decimal:3',
             'track_stock'   => 'boolean',
+            'duration_minutes' => 'integer',
+            'options'       => 'array',
         ];
     }
 

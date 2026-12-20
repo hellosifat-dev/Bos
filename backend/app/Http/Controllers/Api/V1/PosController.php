@@ -27,7 +27,7 @@ class PosController extends OrderController
             })
             ->orderBy('name')
             ->limit(60)
-            ->get(['id', 'name', 'sku', 'barcode', 'sell_price', 'tax_rate', 'track_stock', 'category_id', 'unit_id'])
+            ->get(['id', 'name', 'sku', 'barcode', 'type', 'options', 'duration_minutes', 'sell_price', 'tax_rate', 'track_stock', 'category_id', 'unit_id'])
             ->each(fn ($p) => $p->available = (float) $p->available);
 
         return response()->json(['success' => true, 'data' => $products, 'warehouse_id' => (int) $warehouseId]);
