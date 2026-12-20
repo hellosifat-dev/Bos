@@ -102,6 +102,12 @@ return [
             'modules' => ['assets'],
             'types' => $all,
         ],
+        'support' => [
+            'label' => 'Support desk', 'group' => 'Sell', 'icon' => 'life-buoy', 'href' => '/app/support',
+            'description' => 'Customer tickets and staff requests, with answer-by times, replies and internal notes.',
+            'modules' => ['support'],
+            'types' => $all,
+        ],
         'accounting' => [
             'label' => 'Accounting', 'group' => 'Money', 'icon' => 'calculator', 'href' => '/app/accounts',
             'description' => 'Chart of accounts, journal, expenses and financial reports.',

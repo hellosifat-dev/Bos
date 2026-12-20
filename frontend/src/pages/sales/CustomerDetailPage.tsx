@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, FileText, ShoppingCart } from 'lucide-react'
+import { ArrowLeft, FileText, LifeBuoy, ShoppingCart } from 'lucide-react'
 import { crmApi, marketingApi } from '@/api/crm'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -9,6 +10,9 @@ import { ErrorState } from '@/components/ui/ErrorState'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDate, money } from '@/utils/format'
 import { ActivityPanel } from '../crm/ActivityPanel'
+import { supportApi } from '@/api/support'
+import { TicketFormModal } from '../support/SupportPage'
+import { TicketStatusBadge } from '../support/supportUi'
 
 export function CustomerDetailPage() {
   const { id } = useParams()
@@ -16,6 +20,8 @@ export function CustomerDetailPage() {
   const { can } = usePermission()
   const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['customer-statement', id], queryFn: () => crmApi.statement(id!) })
   const loyalty = useQuery({ queryKey: ['loyalty-history', id], queryFn: () => marketingApi.history(id!) })
+  const tickets = useQuery({ queryKey: ['tickets', { customer_id: id }], queryFn: () => supportApi.tickets({ customer_id: id, per_page: 8 }), enabled: can('view', 'support') })
+  const [ticketOpen, setTicketOpen] = useState(false)
 
   if (isLoading) return <PageSpinner />
   if (error || !data) return <ErrorState error={error} title="Could not load this customer." onRetry={() => refetch()} retrying={isFetching} />
@@ -35,6 +41,7 @@ export function CustomerDetailPage() {
           <p className="text-sm text-gray-500">{c.payment_terms_days ? `Pays within ${c.payment_terms_days} days` : 'Pays on the spot'}{c.birthday ? ` · birthday ${formatDate(c.birthday)}` : ''}</p>
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
+          {can('create', 'support') && <Button variant="secondary" icon={<LifeBuoy className="h-4 w-4" />} onClick={() => setTicketOpen(true)}>New ticket</Button>}
           {can('create', 'quotations') && <Button variant="secondary" icon={<FileText className="h-4 w-4" />} onClick={() => navigate(`/app/quotations/new?customer=${c.id}`)}>New quotation</Button>}
           {can('create', 'orders') && <Button icon={<ShoppingCart className="h-4 w-4" />} onClick={() => navigate(`/app/orders/new?customer=${c.id}`)}>New order</Button>}
         </div>
@@ -92,6 +99,20 @@ export function CustomerDetailPage() {
         )}
       </Card>
 
+      {can('view', 'support') && (tickets.data?.data.length ?? 0) > 0 && (
+        <Card padding="none" className="print:hidden">
+          <h2 className="px-5 pt-4 font-semibold text-gray-900">Support tickets</h2>
+          <ul className="mt-2 divide-y border-t">
+            {tickets.data!.data.map((t) => (
+              <li key={t.id}><Link to={`/app/support/${t.id}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm hover:bg-gray-50">
+                <span className="min-w-0 truncate"><span className="mr-2 font-mono text-xs text-gray-400">{t.number}</span>{t.subject}<span className="ml-2 text-xs text-gray-500">{formatDate(t.created_at)}</span></span>
+                <TicketStatusBadge status={t.status} />
+              </Link></li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 print:hidden">
         <ActivityPanel subject="customer" id={c.id} />
         <Card padding="none">
@@ -108,6 +129,7 @@ export function CustomerDetailPage() {
           )}
         </Card>
       </div>
+      <TicketFormModal open={ticketOpen} onClose={() => setTicketOpen(false)} customer={c} onOpened={(t) => navigate(`/app/support/${t.id}`)} />
     </div>
   )
 }

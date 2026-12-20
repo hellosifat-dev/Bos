@@ -202,10 +202,18 @@ class RoleSeeder extends Seeder
             [
                 'name'        => 'Support Agent',
                 'slug'        => 'support_agent',
-                'description' => 'Answers customer tickets and follows up orders.',
+                'description' => 'Answers customer tickets and staff requests, and follows up orders.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['support.*', 'customers.view', 'customers.edit', 'orders.view', 'returns.view', 'returns.create'],
+                'permissions' => ['support.view', 'support.create', 'support.edit', 'support.export', 'customers.view', 'customers.edit', 'orders.view', 'returns.view', 'returns.create'],
+            ],
+            [
+                'name'        => 'Support Manager',
+                'slug'        => 'support_manager',
+                'description' => 'Runs the support desk: categories, answer-by times, the team\'s queue and reports.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['support.*', 'customers.view', 'customers.edit', 'orders.view', 'returns.view', 'returns.create', 'returns.approve', 'reports.view'],
             ],
             [
                 'name'        => 'Production Manager',

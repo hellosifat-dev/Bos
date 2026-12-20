@@ -33,11 +33,13 @@ export function ActivityPanel({ subject, id }: { subject: 'lead' | 'deal' | 'cus
     <Card padding="none">
       <h2 className="px-5 pt-4 font-semibold text-gray-900">Follow-ups and notes</h2>
       {can('create', 'crm') && (
-        <form className="grid grid-cols-1 gap-2 border-b p-4 sm:grid-cols-[8rem_1fr_12rem_auto]" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.mutate() }}>
+        <form className="grid grid-cols-[8rem_minmax(0,1fr)] gap-2 border-b p-4" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.mutate() }}>
           <Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} options={activityTypes} />
           <Input aria-label="What to do" placeholder={type === 'note' ? 'Write a note…' : 'e.g. Call to confirm the order'} value={title} onChange={(e) => setTitle(e.target.value)} />
-          {type !== 'note' ? <Input aria-label="When" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /> : <span className="hidden sm:block" />}
-          <Button type="submit" loading={add.isPending} disabled={!title.trim()}>Add</Button>
+          <div className="col-span-2 flex items-center justify-end gap-2">
+            {type !== 'note' && <div className="min-w-0 flex-1"><Input aria-label="When" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></div>}
+            <Button type="submit" loading={add.isPending} disabled={!title.trim()}>Add</Button>
+          </div>
         </form>
       )}
       {rows.length === 0 ? <p className="px-5 py-6 text-sm text-gray-500">Nothing yet. Add the next step so it is not forgotten.</p> : (
