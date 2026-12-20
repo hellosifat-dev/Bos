@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Expense;
 use App\Services\AccountingService;
 use App\Services\AuditService;
+use App\Services\NotifyService;
 use App\Support\BusinessScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,18 @@ class ExpenseController extends CrudController
         return $data;
     }
 
+    protected function afterSave(Model $record, array $data, Request $request): void
+    {
+        if ($record->wasRecentlyCreated) {
+            app(NotifyService::class)->permission(
+                app('current_business'), 'expenses.approve',
+                'Expense waiting for approval',
+                number_format((float) $record->amount, 2) . ($record->payee ? " to {$record->payee}" : '') . ' needs a second person to approve it.',
+                '/app/approvals', auth()->id(), 'approval',
+            );
+        }
+    }
+
     protected function beforeDelete(Model $record): ?string
     {
         return $record->status === 'approved' ? 'Approved expenses are posted to the ledger and cannot be deleted.' : null;
@@ -79,6 +92,7 @@ class ExpenseController extends CrudController
             return $expense;
         });
         $this->audit->record('approve', 'expenses', $expense->id);
+        $this->tellCreator($expense, 'approved');
 
         return response()->json(['success' => true, 'message' => 'Expense approved and posted.', 'data' => $expense->fresh($this->with)]);
     }
@@ -94,7 +108,20 @@ class ExpenseController extends CrudController
             return $expense;
         });
         $this->audit->record('reject', 'expenses', $expense->id);
+        $this->tellCreator($expense, 'rejected');
 
         return response()->json(['success' => true, 'message' => 'Expense rejected.', 'data' => $expense->fresh($this->with)]);
+    }
+
+    private function tellCreator(Expense $expense, string $outcome): void
+    {
+        if ((int) $expense->created_by !== (int) auth()->id()) {
+            app(NotifyService::class)->user(
+                \App\Models\User::find($expense->created_by), app('current_business'),
+                "Your expense was {$outcome}",
+                number_format((float) $expense->amount, 2) . ($expense->payee ? " to {$expense->payee}" : ''),
+                '/app/expenses', $outcome === 'approved' ? 'success' : 'warning',
+            );
+        }
     }
 }

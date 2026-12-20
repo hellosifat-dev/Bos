@@ -1,12 +1,20 @@
+import type { BusinessType } from '@/types'
+
 /** Shared select options for creating and editing a business. */
-export const businessTypeOptions = [
-  { value: 'retail',         label: 'Retail Store' },
-  { value: 'restaurant',     label: 'Restaurant / Food' },
-  { value: 'wholesale',      label: 'Wholesale / Distribution' },
-  { value: 'service',        label: 'Service Business' },
-  { value: 'manufacturing',  label: 'Manufacturing' },
-  { value: 'ecommerce',      label: 'E-Commerce' },
-  { value: 'other',          label: 'Other' },
+/** Every business type. A business can pick several; each switches on the apps it needs. */
+export const businessTypeOptions: { value: BusinessType; label: string; hint: string }[] = [
+  { value: 'retail',        label: 'Retail shop',              hint: 'Counter sales, stock, cash' },
+  { value: 'ecommerce',     label: 'Online shop',              hint: 'Orders, delivery, customers' },
+  { value: 'wholesale',     label: 'Wholesale / distribution', hint: 'Bulk orders, credit, dispatch' },
+  { value: 'b2b',           label: 'B2B sales',                hint: 'Quotes, invoices, accounts' },
+  { value: 'restaurant',    label: 'Restaurant / cafe',        hint: 'Tables, kitchen, menu' },
+  { value: 'service',       label: 'Service business',         hint: 'Salon, clinic, repair, bookings' },
+  { value: 'manufacturing', label: 'Manufacturing',            hint: 'Materials, production, BOM' },
+  { value: 'pharmacy',      label: 'Pharmacy / grocery',       hint: 'Batches and expiry dates' },
+  { value: 'corporate',     label: 'Corporate office',         hint: 'People, projects, office' },
+  { value: 'multi_branch',  label: 'Multi-branch chain',       hint: 'Several outlets, one ledger' },
+  { value: 'subscription',  label: 'Subscription business',    hint: 'Recurring invoices' },
+  { value: 'other',         label: 'Other',                    hint: 'Start with the basics' },
 ]
 
 export const countryOptions = [

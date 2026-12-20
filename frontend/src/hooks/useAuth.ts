@@ -60,7 +60,7 @@ export function useAuth() {
         clearSession()
         setAuth(res.data.user, res.data.token)
         toast.success('Account created!')
-        navigate('/app/dashboard')
+        navigate('/app/home')
         return
       }
       toast.success('Account created! Please verify your email.')

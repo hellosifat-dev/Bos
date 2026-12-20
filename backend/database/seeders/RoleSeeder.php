@@ -147,6 +147,87 @@ class RoleSeeder extends Seeder
                     'analytics.view',
                 ],
             ],
+            // Job roles: each gets every tool of its area.
+            [
+                'name'        => 'Purchase Manager',
+                'slug'        => 'purchase_manager',
+                'description' => 'Buys stock: suppliers, purchase orders, receiving and supplier bills.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['suppliers.*', 'purchasing.*', 'products.view', 'categories.view', 'brands.view', 'inventory.view', 'warehouses.view', 'expenses.view', 'expenses.create', 'reports.view', 'reports.export'],
+            ],
+            [
+                'name'        => 'Store Keeper',
+                'slug'        => 'store_keeper',
+                'description' => 'Runs the warehouse: receives goods, counts and moves stock.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['inventory.*', 'warehouses.view', 'warehouses.manage', 'products.view', 'categories.view', 'suppliers.view', 'purchasing.view', 'purchasing.receive', 'reports.view'],
+            ],
+            [
+                'name'        => 'Marketing Manager',
+                'slug'        => 'marketing_manager',
+                'description' => 'Runs marketing: campaigns, segments, coupons, loyalty and the website.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['marketing.*', 'loyalty.*', 'website.*', 'cms.*', 'customers.view', 'customers.export', 'crm.view', 'products.view', 'analytics.view', 'reports.view', 'reports.export'],
+            ],
+            [
+                'name'        => 'CRM / Sales Executive',
+                'slug'        => 'sales_executive',
+                'description' => 'Works leads and deals, quotes customers and books orders.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['crm.*', 'customers.*', 'orders.view', 'orders.create', 'orders.edit', 'orders.print', 'sales.view', 'sales.create', 'products.view', 'pos.view', 'payments.view', 'reports.view'],
+            ],
+            [
+                'name'        => 'Project Manager',
+                'slug'        => 'project_manager',
+                'description' => 'Plans projects and tasks and follows the team\'s work.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['employees.view', 'attendance.view', 'leave.view', 'expenses.view', 'expenses.create', 'reports.view', 'reports.export'],
+            ],
+            [
+                'name'        => 'Office Admin',
+                'slug'        => 'office_admin',
+                'description' => 'Keeps the office running: attendance, leave, notices, assets and documents.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['employees.view', 'employees.create', 'employees.edit', 'attendance.*', 'leave.view', 'leave.create', 'shifts.view', 'expenses.view', 'expenses.create', 'branches.view', 'settings.view', 'reports.view'],
+            ],
+            [
+                'name'        => 'Support Agent',
+                'slug'        => 'support_agent',
+                'description' => 'Answers customer tickets and follows up orders.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['support.*', 'customers.view', 'customers.edit', 'orders.view', 'returns.view', 'returns.create'],
+            ],
+            [
+                'name'        => 'Production Manager',
+                'slug'        => 'production_manager',
+                'description' => 'Plans production: materials, bills of materials and production runs.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['products.view', 'products.create', 'products.edit', 'inventory.view', 'inventory.adjust', 'inventory.transfer', 'warehouses.view', 'purchasing.view', 'reports.view'],
+            ],
+            [
+                'name'        => 'Kitchen Staff',
+                'slug'        => 'kitchen_staff',
+                'description' => 'Sees kitchen orders and marks them ready.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['orders.view', 'pos.view', 'products.view'],
+            ],
+            [
+                'name'        => 'Receptionist',
+                'slug'        => 'receptionist',
+                'description' => 'Greets customers, books appointments and takes payments at the front desk.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['customers.view', 'customers.create', 'customers.edit', 'pos.view', 'pos.create', 'orders.view', 'payments.view', 'payments.create'],
+            ],
             [
                 'name'        => 'Employee',
                 'slug'        => 'employee',
@@ -162,6 +243,11 @@ class RoleSeeder extends Seeder
 
         $allPermissions = Permission::pluck('id', 'slug')->toArray();
 
+        // "module.*" stands for every permission of that module.
+        $expand = fn (array $slugs) => collect($slugs)->flatMap(fn ($s) => str_ends_with($s, '.*')
+            ? collect(array_keys($allPermissions))->filter(fn ($p) => str_starts_with($p, substr($s, 0, -1)))
+            : [$s])->unique()->values()->all();
+
         foreach ($systemRoles as $roleData) {
             $permSlugs = $roleData['permissions'];
             unset($roleData['permissions']);
@@ -174,7 +260,7 @@ class RoleSeeder extends Seeder
             if ($permSlugs === '*') {
                 $role->permissions()->sync(array_values($allPermissions));
             } else {
-                $ids = collect($permSlugs)
+                $ids = collect($expand($permSlugs))
                     ->map(fn($s) => $allPermissions[$s] ?? null)
                     ->filter()
                     ->values()

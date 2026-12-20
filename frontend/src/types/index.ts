@@ -49,7 +49,7 @@ export interface AuthSession {
 export type BusinessType =
   | 'retail' | 'ecommerce' | 'wholesale' | 'b2b'
   | 'restaurant' | 'service' | 'manufacturing'
-  | 'corporate' | 'multi_branch' | 'subscription' | 'other'
+  | 'pharmacy' | 'corporate' | 'multi_branch' | 'subscription' | 'other'
 
 export type BusinessStatus = 'active' | 'inactive' | 'setup'
 
@@ -59,6 +59,8 @@ export interface Business {
   legal_name?: string
   slug: string
   business_type: BusinessType
+  /** Every type the business chose; the first is the primary type. */
+  business_types?: BusinessType[]
   email: string
   phone?: string
   address?: Address

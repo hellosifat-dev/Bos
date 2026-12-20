@@ -4,13 +4,13 @@ import {
   LayoutDashboard, Users, Settings, ChevronDown, ChevronRight, Building2, Shield, FileText, X, Menu,
   Package, Layers, Tags, Ruler, Warehouse, Boxes, Lock, ShoppingCart, CreditCard, ClipboardList, UserCheck,
   Briefcase, Network, BadgeCheck, CalendarCheck, CalendarOff, Banknote,
-  Calculator, Receipt, BookOpen, NotebookPen, BarChart3,
+  Calculator, Receipt, BookOpen, NotebookPen, BarChart3, LayoutGrid, Inbox, ToggleRight,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
 import { hasPermission } from '@/utils/permissions'
 
-interface NavItem {
+export interface NavItem {
   label: string
   icon: React.ElementType
   href?: string
@@ -19,8 +19,11 @@ interface NavItem {
 }
 
 // Items appear only when the user holds `<module>.view`; empty groups are hidden.
-const navItems: NavItem[] = [
+// A switched-off app takes its permissions with it, so its items disappear too.
+export const navItems: NavItem[] = [
+  { label: 'Apps', icon: LayoutGrid, href: '/app/home' },
   { label: 'Dashboard', icon: LayoutDashboard, href: '/app/dashboard' },
+  { label: 'Approvals', icon: Inbox, href: '/app/approvals' },
   {
     label: 'Sales', icon: ShoppingCart, children: [
       { label: 'POS', icon: CreditCard, href: '/app/pos', module: 'pos' },
@@ -63,6 +66,7 @@ const navItems: NavItem[] = [
   {
     label: 'Settings', icon: Settings, children: [
       { label: 'Businesses', icon: Building2, href: '/app/businesses' },
+      { label: 'Apps', icon: ToggleRight, href: '/app/settings/apps' },
       { label: 'Branches', icon: Building2, href: '/app/branches', module: 'branches' },
       { label: 'Users', icon: Users, href: '/app/users', module: 'users' },
       { label: 'Roles', icon: Shield, href: '/app/roles', module: 'roles' },

@@ -27,7 +27,7 @@ class PermissionService
         }
 
         if ($this->isBusinessOwner($user, $businessId)) {
-            $permissions = Permission::pluck('slug');
+            $permissions = $this->withoutSwitchedOffApps(Permission::pluck('slug'), $businessId);
             $this->permissionCache[$cacheKey] = $permissions;
             return $permissions;
         }
@@ -42,9 +42,17 @@ class PermissionService
             ->flatMap(fn ($ur) => $ur->role ? $ur->role->permissions->pluck('slug') : collect())
             ->unique()
             ->values();
+        $permissions = $this->withoutSwitchedOffApps($permissions, $businessId);
 
         $this->permissionCache[$cacheKey] = $permissions;
         return $permissions;
+    }
+
+    /** Permissions of apps the business has switched off do not count (AppRegistry). */
+    private function withoutSwitchedOffApps(Collection $permissions, int $businessId): Collection
+    {
+        $business = Business::find($businessId);
+        return $business ? app(AppRegistry::class)->filterPermissions($business, $permissions) : $permissions;
     }
 
     public function isBusinessOwner(User $user, int $businessId): bool

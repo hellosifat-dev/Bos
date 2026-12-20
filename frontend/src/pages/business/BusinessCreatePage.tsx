@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation } from '@tanstack/react-query'
@@ -15,13 +15,14 @@ import { clsx }    from 'clsx'
 import toast from 'react-hot-toast'
 import { getErrorMessage } from '@/utils/format'
 import { switchBusinessContext } from '@/lib/session'
-import { businessTypeOptions, countryOptions, currencyOptions, timezoneOptions } from './options'
+import { countryOptions, currencyOptions, timezoneOptions } from './options'
+import { BusinessTypePicker } from './BusinessTypePicker'
 
 // ─── Schema ───────────────────────────────────────────────────────────────────
 const schema = z.object({
   name:          z.string().min(2, 'Business name is required'),
   legal_name:    z.string().optional(),
-  business_type: z.string().min(1, 'Select a business type'),
+  business_types: z.array(z.string()).min(1, 'Pick at least one business type'),
   email:         z.string().email('Enter a valid email').optional().or(z.literal('')),
   phone:         z.string().optional(),
   country:       z.string().min(1, 'Select a country'),
@@ -48,14 +49,14 @@ export function BusinessCreatePage() {
   const [step, setStep] = useState(1)
 
   const {
-    register, handleSubmit, trigger, formState: { errors },
-  } = useForm<FormData>({ resolver: zodResolver(schema), defaultValues: { language: 'en' } })
+    register, handleSubmit, trigger, control, formState: { errors },
+  } = useForm<FormData>({ resolver: zodResolver(schema), defaultValues: { language: 'en', business_types: [] } })
 
   const mutation = useMutation({
     mutationFn: (data: FormData) => businessApi.create({
       name:          data.name,
       legal_name:    data.legal_name,
-      business_type: data.business_type as BusinessType,
+      business_types: data.business_types as BusinessType[],
       email:         data.email || undefined,
       phone:         data.phone,
       country:       data.country,
@@ -72,12 +73,12 @@ export function BusinessCreatePage() {
       // New business = new context: drop cached data from the previous one (AuthGate refetches /auth/me).
       switchBusinessContext(res.data.data, res.data.permissions)
       toast.success('Business created!')
-      navigate('/app/dashboard')
+      navigate('/app/home')
     },
   })
 
   const stepFields: Record<number, (keyof FormData)[]> = {
-    1: ['name', 'business_type'],
+    1: ['name', 'business_types'],
     2: ['email', 'phone'],
     3: ['country', 'address_line1', 'address_city', 'address_state'],
     4: ['currency', 'timezone'],
@@ -161,13 +162,16 @@ export function BusinessCreatePage() {
                 hint="Leave blank if same as business name"
                 {...register('legal_name')}
               />
-              <Select
-                label="Business Type"
-                options={businessTypeOptions}
-                placeholder="Select type…"
-                error={errors.business_type?.message}
-                required
-                {...register('business_type')}
+              <Controller
+                control={control}
+                name="business_types"
+                render={({ field }) => (
+                  <BusinessTypePicker
+                    value={field.value as BusinessType[]}
+                    onChange={field.onChange}
+                    error={errors.business_types?.message}
+                  />
+                )}
               />
             </div>
           )}
