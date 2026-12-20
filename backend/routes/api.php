@@ -49,6 +49,11 @@ if (!function_exists('crud')) {
 
 Route::prefix('v1')->group(function () {
 
+// Public demo sign-in details (only when BOS_DEMO=true).
+Route::get('/demo', fn () => response()->json(['success' => true, 'data' => config('bos.demo.enabled')
+    ? ['enabled' => true, 'email' => config('bos.demo.email'), 'password' => config('bos.demo.password')]
+    : ['enabled' => false]]));
+
     // ── PUBLIC AUTH ─────────────────────────────────────────────────────
     Route::prefix('auth')->group(function () {
         Route::post('/register',        [AuthController::class, 'register'])->middleware('throttle:auth-register');

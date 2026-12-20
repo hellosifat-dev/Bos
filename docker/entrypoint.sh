@@ -8,6 +8,13 @@ if [ -z "${DB_URL:-}" ] && [ -n "${DATABASE_URL:-}" ]; then
   export DB_URL="$DATABASE_URL"
 fi
 
+# SQLite (used by the public demo): keep the file in storage/, which PHP-FPM can write.
+if [ "${DB_CONNECTION}" = "sqlite" ]; then
+  : "${DB_DATABASE:=/var/www/backend/storage/bos.sqlite}"
+  export DB_DATABASE
+  [ -f "$DB_DATABASE" ] || touch "$DB_DATABASE"
+fi
+
 if [ "${DB_CONNECTION}" != "sqlite" ] && [ -z "${DB_URL:-}" ] && [ -z "${DB_HOST:-}" ]; then
   echo "BOS: no database configured. Set DATABASE_URL (or DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD)." >&2
   exit 1
@@ -28,8 +35,11 @@ fi
 : "${FRONTEND_URL:=${APP_URL}}"
 export APP_URL FRONTEND_URL
 
-# Wait for the database, then migrate + seed + create the BOS_OWNER_* account.
-if [ "${BOS_SKIP_SETUP:-false}" != "true" ]; then
+# Public demo: fresh sample data (unless it was already reset today).
+if [ "${BOS_DEMO:-false}" = "true" ]; then
+  php artisan bos:demo --if-stale
+# Otherwise wait for the database, then migrate + seed + create the BOS_OWNER_* account.
+elif [ "${BOS_SKIP_SETUP:-false}" != "true" ]; then
   i=0
   while ! out=$(php artisan migrate --force 2>&1); do
     case "$out" in
@@ -52,5 +62,9 @@ chown -R www-data:www-data storage bootstrap/cache
 envsubst '${PORT}' < /etc/nginx/templates/bos.conf.template > /etc/nginx/conf.d/bos.conf
 
 php-fpm -D
+
+# Scheduled jobs (token/OTP pruning, and the nightly demo reset), run as the web user.
+su -s /bin/sh -c 'php artisan schedule:work' www-data >/dev/null 2>&1 &
+
 echo "BOS: listening on port ${PORT}"
 exec nginx -g 'daemon off;'

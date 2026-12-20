@@ -13,6 +13,13 @@ return [
         'name'     => env('BOS_OWNER_NAME', 'Owner'),
     ],
 
+    // Public demo: shared sign-in shown on the login page, data reset daily by bos:demo.
+    'demo' => [
+        'enabled'  => (bool) env('BOS_DEMO', false),
+        'email'    => env('BOS_DEMO_EMAIL', 'demo@bos.sifat.codes'),
+        'password' => env('BOS_DEMO_PASSWORD', 'try-bos-demo'),
+    ],
+
     // When false, sign-ups are active immediately (no emailed code). Use until SMTP is configured.
     'require_email_verification' => (bool) env('BOS_REQUIRE_EMAIL_VERIFICATION', true),
 

@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Eye, EyeOff, Mail, Lock } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Eye, EyeOff, Mail, Lock, Sparkles } from 'lucide-react'
+import { apiClient } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { Input  } from '@/components/ui/Input'
 import { Alert  } from '@/components/ui/Alert'
@@ -16,6 +18,8 @@ const schema = z.object({
 })
 
 type FormData = z.infer<typeof schema>
+
+interface DemoInfo { enabled: boolean; email?: string; password?: string }
 
 export function LoginPage() {
   const [showPass, setShowPass] = useState(false)
@@ -31,12 +35,43 @@ export function LoginPage() {
     loginMutation.mutate({ email: data.email, password: data.password })
   }
 
+  // Public demo builds expose a shared sign-in; elsewhere this returns enabled: false.
+  const demo = useQuery({
+    queryKey: ['demo-info'],
+    queryFn: async () => (await apiClient.get<{ data: DemoInfo }>('/demo')).data.data,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const demoLogin = () => {
+    if (demo.data?.email && demo.data.password) {
+      loginMutation.mutate({ email: demo.data.email, password: demo.data.password })
+    }
+  }
+
   return (
     <>
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Welcome back</h2>
         <p className="mt-1 text-sm text-gray-500">Sign in to your account to continue</p>
       </div>
+
+      {demo.data?.enabled && (
+        <div className="mb-5 rounded-xl border border-primary-200 bg-primary-50 p-4">
+          <div className="flex items-start gap-3">
+            <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary-600" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-gray-900">Live demo</p>
+              <p className="mt-0.5 text-sm text-gray-600">
+                Explore a sample shop with six weeks of sales, stock, staff and books. Data resets every night.
+              </p>
+              <p className="mt-2 break-all font-mono text-xs text-gray-500">{demo.data.email} / {demo.data.password}</p>
+              <Button type="button" size="sm" className="mt-3" loading={loginMutation.isPending} onClick={demoLogin}>
+                Enter the demo
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {loginMutation.error && !loginMutation.isPending && (
         <Alert variant="error" className="mb-5">
@@ -94,12 +129,12 @@ export function LoginPage() {
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-gray-500">
+      {!demo.data?.enabled && <p className="mt-6 text-center text-sm text-gray-500">
         Don't have an account?{' '}
         <Link to="/register" className="font-medium text-primary-600 hover:text-primary-700">
           Create one
         </Link>
-      </p>
+      </p>}
     </>
   )
 }

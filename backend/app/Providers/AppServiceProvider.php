@@ -49,7 +49,10 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth-login', fn (Request $r) => [
             Limit::perMinute(10)->by('ip:' . $r->ip()),
-            Limit::perMinute(5)->by('acct:' . $account($r)),
+            // The shared demo account is signed into by many visitors at once.
+            config('bos.demo.enabled') && $account($r) === strtolower((string) config('bos.demo.email'))
+                ? Limit::perMinute(120)->by('acct:demo')
+                : Limit::perMinute(5)->by('acct:' . $account($r)),
         ]);
 
         RateLimiter::for('auth-register', fn (Request $r) => Limit::perHour(10)->by('ip:' . $r->ip()));
