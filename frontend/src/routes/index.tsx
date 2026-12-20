@@ -61,6 +61,15 @@ const JournalPage  = lazyNamed(() => import('@/pages/accounting/JournalPage'), '
 const ExpensesPage = lazyNamed(() => import('@/pages/accounting/ExpensesPage'), 'ExpensesPage')
 const ReportsPage  = lazyNamed(() => import('@/pages/accounting/ReportsPage'), 'ReportsPage')
 const InventoryPage  = lazyNamed(() => import('@/pages/inventory/InventoryPage'), 'InventoryPage')
+const purchasing = () => import('@/pages/purchasing')
+const PurchaseOrdersPage      = lazyNamed(purchasing, 'PurchaseOrdersPage')
+const PurchaseOrderFormPage   = lazyNamed(purchasing, 'PurchaseOrderFormPage')
+const PurchaseOrderDetailPage = lazyNamed(purchasing, 'PurchaseOrderDetailPage')
+const BillsPage               = lazyNamed(purchasing, 'BillsPage')
+const BillDetailPage          = lazyNamed(purchasing, 'BillDetailPage')
+const SuppliersPage           = lazyNamed(purchasing, 'SuppliersPage')
+const SupplierStatementPage   = lazyNamed(purchasing, 'SupplierStatementPage')
+const PurchaseReportsPage     = lazyNamed(purchasing, 'PurchaseReportsPage')
 const AppsHomePage     = lazyNamed(() => import('@/pages/home/AppsHomePage'), 'AppsHomePage')
 const ApprovalsPage    = lazyNamed(() => import('@/pages/approvals/ApprovalsPage'), 'ApprovalsPage')
 const AppsSettingsPage = lazyNamed(() => import('@/pages/settings/AppsSettingsPage'), 'AppsSettingsPage')
@@ -234,6 +243,17 @@ export const router = createBrowserRouter([
       { path: 'orders/:id',      element: guard('orders.view', <OrderDetailPage />) },
       { path: 'orders/:id/edit', element: guard('orders.edit', <OrderFormPage />) },
       { path: 'customers',       element: guard('customers.view', <CustomersPage />) },
+
+      // Purchasing
+      { path: 'purchase-orders',          element: guard('purchasing.view', <PurchaseOrdersPage />) },
+      { path: 'purchase-orders/new',      element: guard('purchasing.create', <PurchaseOrderFormPage />) },
+      { path: 'purchase-orders/:id',      element: guard('purchasing.view', <PurchaseOrderDetailPage />) },
+      { path: 'purchase-orders/:id/edit', element: guard('purchasing.edit', <PurchaseOrderFormPage />) },
+      { path: 'bills',                    element: guard('purchasing.view', <BillsPage />) },
+      { path: 'bills/:id',                element: guard('purchasing.view', <BillDetailPage />) },
+      { path: 'suppliers',                element: guard('suppliers.view', <SuppliersPage />) },
+      { path: 'suppliers/:id',            element: guard('suppliers.view', <SupplierStatementPage />) },
+      { path: 'purchase-reports',         element: guard('purchasing.view', <PurchaseReportsPage />) },
 
       // Phase 4 — HR & Payroll
       { path: 'employees',    element: guard('employees.view', <EmployeesPage />) },

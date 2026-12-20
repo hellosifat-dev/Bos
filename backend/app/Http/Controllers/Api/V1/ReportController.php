@@ -190,4 +190,64 @@ class ReportController extends Controller
 
         return response()->json(['success' => true, 'data' => ['from' => $from, 'to' => $to, 'by_account' => $rows, 'total' => round($rows->sum('amount'), 2)]]);
     }
+
+    /** What we owe each supplier, split by how late it is. */
+    public function payables(): JsonResponse
+    {
+        $today = now()->startOfDay();
+        $buckets = ["current" => 0.0, "d1_30" => 0.0, "d31_60" => 0.0, "d61_90" => 0.0, "d90_plus" => 0.0];
+        $rows = \App\Models\SupplierBill::with("supplier:id,name")->where("status", "!=", "paid")->get()
+            ->groupBy("supplier_id")
+            ->map(function ($bills) use ($today, $buckets) {
+                $row = ["supplier_id" => $bills->first()->supplier_id, "supplier" => $bills->first()->supplier?->name] + $buckets;
+                foreach ($bills as $b) {
+                    $late = $b->due_date->lt($today) ? (int) $b->due_date->diffInDays($today) : 0;
+                    $key = $late === 0 ? "current" : ($late <= 30 ? "d1_30" : ($late <= 60 ? "d31_60" : ($late <= 90 ? "d61_90" : "d90_plus")));
+                    $row[$key] = round($row[$key] + $b->balance_due, 2);
+                }
+                $row["total"] = round(array_sum(array_intersect_key($row, $buckets)), 2);
+                return $row;
+            })
+            ->filter(fn ($r) => abs($r["total"]) >= 0.01)
+            ->sortByDesc("total")->values();
+
+        $totals = collect(array_keys($buckets) + [5 => "total"])->mapWithKeys(fn ($k) => [$k => round($rows->sum($k), 2)]);
+
+        return response()->json(["success" => true, "data" => ["rows" => $rows, "totals" => $totals]]);
+    }
+
+    /** Purchases in a period: received value by supplier and by product. */
+    public function purchases(Request $request): JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $bills = \App\Models\SupplierBill::with("supplier:id,name")->whereNotNull("purchase_order_id")
+            ->whereDate("bill_date", ">=", $from)->whereDate("bill_date", "<=", $to)->get();
+
+        $bySupplier = $bills->groupBy("supplier_id")->map(fn ($g) => [
+            "supplier" => $g->first()->supplier?->name,
+            "bills" => $g->count(),
+            "received" => round($g->sum(fn ($b) => (float) $b->total), 2),
+            "returned" => round($g->sum(fn ($b) => (float) $b->returned_total), 2),
+            "paid" => round($g->sum(fn ($b) => (float) $b->paid_total), 2),
+        ])->sortByDesc("received")->values();
+
+        $byProduct = \App\Models\StockMovement::with("product:id,name,sku")->where("type", "purchase")->where("quantity", ">", 0)
+            ->whereDate("created_at", ">=", $from)->whereDate("created_at", "<=", $to)->get()
+            ->groupBy("product_id")->map(fn ($g) => [
+                "product" => $g->first()->product?->name,
+                "sku" => $g->first()->product?->sku,
+                "quantity" => round($g->sum(fn ($m) => (float) $m->quantity), 3),
+                "value" => round($g->sum(fn ($m) => (float) $m->quantity * (float) $m->unit_cost), 2),
+            ])->sortByDesc("value")->values();
+
+        $orders = \App\Models\PurchaseOrder::whereDate("order_date", ">=", $from)->whereDate("order_date", "<=", $to)->get();
+
+        return response()->json(["success" => true, "data" => [
+            "from" => $from, "to" => $to,
+            "by_supplier" => $bySupplier, "by_product" => $byProduct,
+            "total_received" => round($bySupplier->sum("received"), 2),
+            "total_returned" => round($bySupplier->sum("returned"), 2),
+            "orders" => ["count" => $orders->count(), "open" => $orders->whereIn("status", ["pending", "approved", "partial"])->count(), "value" => round($orders->whereNotIn("status", ["rejected", "cancelled"])->sum(fn ($o) => (float) $o->total), 2)],
+        ]]);
+    }
 }

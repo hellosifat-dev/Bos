@@ -49,6 +49,16 @@ class SearchController extends Controller
                 $out[] = ['type' => 'Order', 'title' => $o->number, 'subtitle' => number_format((float) $o->total, 2) . ' · ' . $o->status, 'link' => "/app/orders/{$o->id}"];
             }
         }
+        if ($can('suppliers')) {
+            foreach ($match(\App\Models\Supplier::query(), ['name', 'code', 'phone', 'email'])->limit(5)->get() as $s) {
+                $out[] = ['type' => 'Supplier', 'title' => $s->name, 'subtitle' => $s->phone ?: $s->email, 'link' => "/app/suppliers/{$s->id}"];
+            }
+        }
+        if ($can('purchasing')) {
+            foreach ($match(\App\Models\PurchaseOrder::query(), ['number'])->latest()->limit(5)->get() as $o) {
+                $out[] = ['type' => 'Purchase order', 'title' => $o->number, 'subtitle' => number_format((float) $o->total, 2) . ' · ' . $o->status, 'link' => "/app/purchase-orders/{$o->id}"];
+            }
+        }
         if ($can('employees')) {
             foreach ($match(Employee::query(), ['name', 'employee_code', 'email', 'phone'])->limit(5)->get() as $e) {
                 $out[] = ['type' => 'Employee', 'title' => $e->name, 'subtitle' => $e->employee_code, 'link' => '/app/employees?search=' . urlencode($e->name)];

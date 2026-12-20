@@ -80,6 +80,25 @@ class ApprovalController extends Controller
                 ]));
         }
 
+        if ($can('purchasing.approve')) {
+            \App\Models\PurchaseOrder::with('supplier:id,name')->where('status', 'pending')
+                ->when(!BusinessScope::isOwner($user), fn ($q) => $q->where('created_by', '!=', $user->id))
+                ->orderBy('order_date')->limit(100)->get()
+                ->each(fn ($o) => $items->push([
+                    'key'      => "purchase-{$o->id}",
+                    'type'     => 'purchase',
+                    'label'    => 'Purchase order',
+                    'id'       => $o->id,
+                    'title'    => "{$o->number} · " . ($o->supplier?->name ?? 'Supplier'),
+                    'detail'   => 'Ordered ' . $o->order_date->format('j M Y') . ($o->expected_date ? ', expected ' . $o->expected_date->format('j M') : ''),
+                    'amount'   => (float) $o->total,
+                    'date'     => $o->created_at,
+                    'approve'  => "purchase-orders/{$o->id}/approve",
+                    'reject'   => $can('purchasing.reject') ? "purchase-orders/{$o->id}/reject" : null,
+                    'link'     => "/app/purchase-orders/{$o->id}",
+                ]));
+        }
+
         return response()->json(['success' => true, 'data' => $items->sortBy('date')->values(), 'meta' => ['total' => $items->count()]]);
     }
 }

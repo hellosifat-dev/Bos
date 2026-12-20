@@ -20,7 +20,7 @@ class PermissionSeeder extends Seeder
             'inventory'  => ['view', 'create', 'edit', 'adjust', 'transfer', 'export'],
             'warehouses' => ['view', 'create', 'edit', 'delete', 'manage'],
             'suppliers'  => ['view', 'create', 'edit', 'delete', 'export'],
-            'purchasing' => ['view', 'create', 'edit', 'approve', 'reject', 'cancel', 'receive', 'export', 'print'],
+            'purchasing' => ['view', 'create', 'edit', 'approve', 'reject', 'cancel', 'receive', 'pay', 'export', 'print'],
             'customers'  => ['view', 'create', 'edit', 'delete', 'export'],
             'orders'     => ['view', 'create', 'edit', 'cancel', 'refund', 'approve', 'export', 'print'],
             'sales'      => ['view', 'create', 'edit', 'cancel', 'refund', 'export', 'print'],

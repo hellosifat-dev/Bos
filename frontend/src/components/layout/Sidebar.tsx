@@ -5,6 +5,7 @@ import {
   Package, Layers, Tags, Ruler, Warehouse, Boxes, Lock, ShoppingCart, CreditCard, ClipboardList, UserCheck,
   Briefcase, Network, BadgeCheck, CalendarCheck, CalendarOff, Banknote,
   Calculator, Receipt, BookOpen, NotebookPen, BarChart3, LayoutGrid, Inbox, ToggleRight,
+  Truck, FileSpreadsheet, Factory, PieChart,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
@@ -43,6 +44,14 @@ export const navItems: NavItem[] = [
     label: 'Inventory', icon: Warehouse, children: [
       { label: 'Stock', icon: Boxes, href: '/app/inventory', module: 'inventory' },
       { label: 'Warehouses', icon: Warehouse, href: '/app/warehouses', module: 'warehouses' },
+    ],
+  },
+  {
+    label: 'Purchasing', icon: Truck, children: [
+      { label: 'Purchase orders', icon: ClipboardList, href: '/app/purchase-orders', module: 'purchasing' },
+      { label: 'Bills', icon: FileSpreadsheet, href: '/app/bills', module: 'purchasing' },
+      { label: 'Suppliers', icon: Factory, href: '/app/suppliers', module: 'suppliers' },
+      { label: 'Purchase reports', icon: PieChart, href: '/app/purchase-reports', module: 'purchasing' },
     ],
   },
   {

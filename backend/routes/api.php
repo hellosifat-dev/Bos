@@ -3,6 +3,9 @@
 use App\Http\Controllers\Api\V1\AppController;
 use App\Http\Controllers\Api\V1\ApprovalController;
 use App\Http\Controllers\Api\V1\AuditLogController;
+use App\Http\Controllers\Api\V1\PurchaseOrderController;
+use App\Http\Controllers\Api\V1\SupplierBillController;
+use App\Http\Controllers\Api\V1\SupplierController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -165,6 +168,25 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::get('pos/products',  [PosController::class, 'products'])->middleware('permission:view,pos');
             Route::post('pos/checkout', [PosController::class, 'checkout'])->middleware('permission:create,pos');
 
+            // ── Purchasing ──────────────────────────────────────────────
+            crud('suppliers', SupplierController::class, 'suppliers');
+            Route::get('suppliers/{id}/statement', [SupplierController::class, 'statement'])->middleware('permission:view,suppliers');
+
+            Route::get('purchase-orders',               [PurchaseOrderController::class, 'index'])->middleware('permission:view,purchasing');
+            Route::post('purchase-orders',              [PurchaseOrderController::class, 'store'])->middleware('permission:create,purchasing');
+            Route::get('purchase-orders/{id}',          [PurchaseOrderController::class, 'show'])->middleware('permission:view,purchasing');
+            Route::put('purchase-orders/{id}',          [PurchaseOrderController::class, 'update'])->middleware('permission:edit,purchasing');
+            Route::post('purchase-orders/{id}/approve', [PurchaseOrderController::class, 'approve'])->middleware('permission:approve,purchasing');
+            Route::post('purchase-orders/{id}/reject',  [PurchaseOrderController::class, 'reject'])->middleware('permission:reject,purchasing');
+            Route::post('purchase-orders/{id}/cancel',  [PurchaseOrderController::class, 'cancel'])->middleware('permission:cancel,purchasing');
+            Route::post('purchase-orders/{id}/receive', [PurchaseOrderController::class, 'receive'])->middleware('permission:receive,purchasing');
+            Route::post('purchase-orders/{id}/return',  [PurchaseOrderController::class, 'returnItems'])->middleware('permission:receive,purchasing');
+
+            Route::get('supplier-bills',            [SupplierBillController::class, 'index'])->middleware('permission:view,purchasing');
+            Route::post('supplier-bills',           [SupplierBillController::class, 'store'])->middleware('permission:create,purchasing');
+            Route::get('supplier-bills/{id}',       [SupplierBillController::class, 'show'])->middleware('permission:view,purchasing');
+            Route::post('supplier-bills/{id}/pay',  [SupplierBillController::class, 'pay'])->middleware('permission:pay,purchasing');
+
             // ── Phase 4: HR & Payroll ───────────────────────────────────
             crud('departments', DepartmentController::class, 'employees');
             crud('designations', DesignationController::class, 'employees');
@@ -208,6 +230,8 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
                 Route::get('sales',         [ReportController::class, 'sales'])->middleware('permission:view,orders');
                 Route::get('inventory',     [ReportController::class, 'inventory'])->middleware('permission:view,inventory');
                 Route::get('expenses',      [ReportController::class, 'expenses'])->middleware('permission:view,expenses');
+                Route::get('payables',      [ReportController::class, 'payables'])->middleware('permission:view,purchasing');
+                Route::get('purchases',     [ReportController::class, 'purchases'])->middleware('permission:view,purchasing');
             });
 
             // Audit Logs
