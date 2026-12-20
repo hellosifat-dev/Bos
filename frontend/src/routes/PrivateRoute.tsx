@@ -23,7 +23,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const businessId      = useAuthStore((s) => s.currentBusiness?.id ?? null)
   const setUser         = useAuthStore((s) => s.setUser)
   const setPermissions  = useAuthStore((s) => s.setPermissions)
-  const validatedFor    = useRef<string | null>(null)
+  // State, not a ref: marking the token as checked must re-render, or a page reload stays on the spinner.
+  const [validatedFor, setValidatedFor] = useState<string | null>(null)
   const autoPicked      = useRef<string | null>(null)
   const [picking, setPicking] = useState(false)
 
@@ -41,7 +42,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     setUser(user)
     if (!businessId) setPermissions([])
     else if (Array.isArray(permissions)) setPermissions(permissions)
-    validatedFor.current = token
+    setValidatedFor(token)
   }, [data, businessId, token, setUser, setPermissions])
 
   // Signed in without an active business: if the user has exactly one, select it automatically.
@@ -67,7 +68,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
   // Spinner only for the first validation of this token, not on every business switch.
-  const firstCheck = validatedFor.current !== token
+  const firstCheck = validatedFor !== token
   if (firstCheck && (isPending || !!data || picking)) return <PageSpinner />
   if (picking) return <PageSpinner />
 
