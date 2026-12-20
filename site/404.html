@@ -3,31 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Page not found — BOS</title>
+<title>Page not found · BOS</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#2563eb">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='17' fill='white' text-anchor='middle'%3EB%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#0e1b2c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e1b2c'/%3E%3Cpath d='M9 7h14v18l-2.3-1.4-2.4 1.4-2.3-1.4-2.3 1.4-2.4-1.4L9 25z' fill='%23f4f6f3'/%3E%3Cpath d='M12 12h8M12 16h8M12 20h5' stroke='%232f5bea' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/base.css">
-<script>try{var t=localStorage.getItem('showcase-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/site.css">
 <style>
-  .logo-mark { width: 30px; height: 30px; border-radius: 9px; background: #2563eb; color: #fff; display: grid; place-items: center; font: 700 16px var(--display); }
-  .nf { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 48px 0; }
-  .nf .code { font: 600 clamp(72px, 16vw, 140px)/1 var(--display); letter-spacing: -.06em; color: var(--accent); }
-  .nf h1 { font-size: clamp(26px, 4vw, 36px); margin-top: 12px; }
-  .nf p { max-width: 44ch; margin: 14px auto 28px; opacity: .75; }
-  .nf .brand { justify-content: center; margin-bottom: 40px; }
+  .nf { min-height: 100svh; display: grid; place-items: center; padding: 40px 20px; color: var(--on-ink); }
+  .nf-slip { width: min(420px, 100%); background: var(--paper); color: var(--ink); padding: 32px 28px 40px; font-family: var(--mono); position: relative; transform: rotate(-1.5deg); }
+  .nf-slip::after { content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 12px; background: linear-gradient(-45deg, transparent 8px, var(--paper) 8px) 0 0 / 16px 12px repeat-x, linear-gradient(45deg, transparent 8px, var(--paper) 8px) 0 0 / 16px 12px repeat-x; }
+  .nf-slip h1 { font: 800 44px/1 var(--display); margin-bottom: 14px; }
+  .nf-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--rule); font-size: 15px; }
+  .nf-slip p:not(.nf-row) { font: 400 16px/1.5 var(--body); color: var(--text-2); margin: 18px 0 22px; }
+  .nf-slip .btn { margin-right: 8px; margin-top: 6px; }
 </style>
 </head>
 <body>
 <main class="nf">
-  <div class="wrap">
-    <a class="brand" href="/" aria-label="BOS home"><span class="logo-mark">B</span>BOS</a>
-    <div class="code" aria-hidden="true">404</div>
-    <h1>This page isn't here</h1>
-    <p>The link may be old or mistyped. Everything about BOS is on the home page.</p>
-    <a class="btn btn-primary" href="/">Back to BOS</a>
+  <div class="nf-slip">
+    <h1>Void receipt</h1>
+    <p class="nf-row"><span>Item</span><b>This page</b></p>
+    <p class="nf-row"><span>Status</span><b>Not found (404)</b></p>
+    <p>The address may be mistyped or the page has moved. Everything about BOS is on the home page.</p>
+    <a class="btn btn-solid" href="/">Go to the home page</a>
+    <a class="btn btn-line" href="https://bos-demo.sifat.codes">Open the demo</a>
   </div>
 </main>
 </body>
