@@ -129,6 +129,7 @@ class CrmService
         if (!$items) {
             throw ValidationException::withMessages(['items' => ['Add at least one item.']]);
         }
+        $items = app(WholesaleService::class)->applyPrices($quote->customer_id, $items);
         $prepared = [];
         foreach ($items as $i => $line) {
             $product = Product::find($line['product_id']);

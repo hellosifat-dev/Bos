@@ -133,6 +133,9 @@ class SalesService
             throw ValidationException::withMessages(['items' => ['Add at least one item.']]);
         }
 
+        // Lines without their own price get the customer's price list (wholesale).
+        $items = app(WholesaleService::class)->applyPrices($order->customer_id, $items);
+
         // First pass: price each line before tax.
         $prepared = [];
         foreach ($items as $i => $line) {

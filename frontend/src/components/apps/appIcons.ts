@@ -1,6 +1,6 @@
 import {
   ShoppingCart, Package, Warehouse, Users, Banknote, Calculator, Truck, Handshake, Megaphone,
-  FolderKanban, Building, LifeBuoy, UtensilsCrossed, CalendarClock, Factory, Pill, Repeat, Boxes, Monitor,
+  FolderKanban, Building, LifeBuoy, UtensilsCrossed, CalendarClock, Factory, Pill, Repeat, Boxes, Monitor, Tags,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -21,6 +21,7 @@ const icons: Record<string, LucideIcon> = {
   utensils: UtensilsCrossed,
   'calendar-clock': CalendarClock,
   factory: Factory,
+  tags: Tags,
   pill: Pill,
   repeat: Repeat,
   monitor: Monitor,

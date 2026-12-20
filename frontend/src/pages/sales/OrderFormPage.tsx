@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { ordersApi, type Customer, type Order, type OrderInput } from '@/api/sales'
+import { listPrice, priceListApi } from '@/api/wholesale'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -65,12 +66,20 @@ export function OrderFormPage() {
     })) : [newLine()])
   }, [existing])
 
+  // Lines left blank get the customer's price list on the server; show the same price here.
+  const { data: prices } = useQuery({
+    queryKey: ['customer-prices', customer?.id], enabled: !!customer, retry: false,
+    queryFn: () => priceListApi.forCustomer(customer!.id),
+  })
+  const activePrices = customer ? prices : null
+  const basePrice = (p: { id: number | string; sell_price: string | number }, q: string) => listPrice(activePrices, Number(p.id), Number(p.sell_price), Number(q) || 0)
+
   const totals = useMemo(() => {
     let sub = 0, tax = 0, disc = 0
     for (const l of lines) {
       const p = l.product
       if (!p) continue
-      const price = l.unit_price === '' ? Number(p.sell_price) : Number(l.unit_price)
+      const price = l.unit_price === '' ? listPrice(activePrices, Number(p.id), Number(p.sell_price), Number(l.quantity) || 0).price : Number(l.unit_price)
       const gross = Number(l.quantity) * price
       const d = Math.min(Number(l.discount) || 0, gross)
       sub += gross; disc += d
@@ -80,7 +89,7 @@ export function OrderFormPage() {
     const net = Math.max(sub - disc - orderDisc, 0)
     const extra = id ? 0 : Math.min(rewards.couponDiscount + rewards.pointsValue, Math.max(sub - disc + tax - orderDisc, 0))
     return { sub, tax, net, disc: disc + orderDisc + extra, total: sub - disc + tax - orderDisc - extra }
-  }, [lines, discount, rewards, id])
+  }, [lines, discount, rewards, id, activePrices])
 
   const save = useMutation({
     mutationFn: async (complete: boolean): Promise<{ order: Order; completeError?: unknown }> => {
@@ -172,7 +181,7 @@ export function OrderFormPage() {
             <tbody className="align-top">
               {lines.map((l, i) => {
                 const p = l.product
-                const price = l.unit_price === '' ? Number(p?.sell_price ?? 0) : Number(l.unit_price)
+                const price = l.unit_price === '' ? (p ? basePrice(p, l.quantity).price : 0) : Number(l.unit_price)
                 const net = Number(l.quantity) * price - (Number(l.discount) || 0)
                 const lineTotal = p ? net + Math.round(net * Number(p.tax_rate)) / 100 : 0
                 return (
@@ -189,7 +198,7 @@ export function OrderFormPage() {
                       />
                     </td>
                     <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Quantity, line ${i + 1}`} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} /></td>
-                    <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Unit price, line ${i + 1}`} placeholder={p?.sell_price ?? ''} value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} /></td>
+                    <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Unit price, line ${i + 1}`} placeholder={p ? String(basePrice(p, l.quantity).price) : ''} value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} /></td>
                     <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Discount, line ${i + 1}`} value={l.discount} onChange={(e) => setLine(l.key, { discount: e.target.value })} /></td>
                     <td className="py-3 text-right font-medium">{money(lineTotal)}</td>
                     <td className="py-1 text-right">

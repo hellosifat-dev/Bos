@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { Minus, Plus, Printer, Search, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { ordersApi, paymentMethods, posApi, type Customer, type Order, type PosProduct } from '@/api/sales'
+import { listPrice, priceListApi } from '@/api/wholesale'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
@@ -64,10 +65,20 @@ export function PosPage() {
       return [{ ...l, quantity: qty }]
     }))
 
+  // A customer in a price-list group pays the list price; the till shows it before charging.
+  const { data: prices } = useQuery({
+    queryKey: ['customer-prices', customer?.id],
+    queryFn: () => priceListApi.forCustomer(customer!.id),
+    enabled: !!customer,
+    retry: false,
+  })
+  const activePrices = customer ? prices : null
+  const unitOf = (l: CartLine) => listPrice(activePrices, l.product.id, Number(l.product.sell_price), l.quantity)
+
   const totals = useMemo(() => {
     let sub = 0, tax = 0, disc = 0
     for (const l of cart) {
-      const gross = l.quantity * Number(l.product.sell_price)
+      const gross = l.quantity * listPrice(activePrices, l.product.id, Number(l.product.sell_price), l.quantity).price
       const d = Math.min(l.discount, gross)
       sub += gross; disc += d
       tax += Math.round((gross - d) * Number(l.product.tax_rate)) / 100
@@ -76,7 +87,7 @@ export function PosPage() {
     const net = Math.max(sub - disc - orderDisc, 0)
     const extra = Math.min(rewards.couponDiscount + rewards.pointsValue, Math.max(sub - disc + tax - orderDisc, 0))
     return { sub, tax, net, disc: disc + orderDisc + extra, total: Math.round((sub - disc + tax - orderDisc - extra) * 100) / 100 }
-  }, [cart, discount, rewards])
+  }, [cart, discount, rewards, activePrices])
 
   const paid = method === 'cash' ? Math.min(Number(tendered) || totals.total, totals.total) : totals.total
   const change = method === 'cash' && Number(tendered) > totals.total ? Number(tendered) - totals.total : 0
@@ -90,7 +101,7 @@ export function PosPage() {
       discount: Number(discount) || 0,
       coupon_code: rewards.couponCode || undefined,
       loyalty_points: rewards.points || undefined,
-      items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity, discount: l.discount })),
+      items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity, discount: l.discount, unit_price: activePrices ? unitOf(l).price : undefined })),
       payments: paid > 0 ? [{ amount: Math.round(paid * 100) / 100, method }] : [],
       tendered: Number(tendered) || undefined,
     }),
@@ -187,12 +198,12 @@ export function PosPage() {
             <div key={l.product.id} className="flex items-center gap-2 p-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{l.product.name}</p>
-                <p className="text-xs text-gray-500">{money(l.product.sell_price)} each</p>
+                <p className="text-xs text-gray-500">{money(unitOf(l).price)} each{unitOf(l).special && <span className="ml-1.5 rounded bg-green-50 px-1 font-medium text-green-700">{activePrices?.name}</span>}</p>
               </div>
               <Button variant="ghost" size="sm" aria-label={`Decrease ${l.product.name}`} onClick={() => setQty(l.product.id, l.quantity - 1)}><Minus className="h-3 w-3" /></Button>
               <span className="w-8 text-center text-sm" aria-label={`Quantity ${l.quantity}`}>{l.quantity}</span>
               <Button variant="ghost" size="sm" aria-label={`Increase ${l.product.name}`} onClick={() => setQty(l.product.id, l.quantity + 1)}><Plus className="h-3 w-3" /></Button>
-              <span className="w-20 text-right text-sm font-medium">{money(l.quantity * Number(l.product.sell_price))}</span>
+              <span className="w-20 text-right text-sm font-medium">{money(l.quantity * unitOf(l).price)}</span>
               <Button variant="ghost" size="sm" aria-label={`Remove ${l.product.name}`} onClick={() => setQty(l.product.id, 0)}><Trash2 className="h-4 w-4 text-red-500" /></Button>
             </div>
           ))}

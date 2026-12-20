@@ -41,6 +41,7 @@ class AccountingService
         ['5000', 'Cost of Goods Sold', 'expense', 'cogs'],
         ['5100', 'Inventory Adjustments', 'expense', 'inventory_adjustments'],
         ['5200', 'Purchase Returns & Discounts', 'expense', 'purchase_returns'],
+        ['5300', 'Production Costs Absorbed', 'expense', 'production_absorbed'],
         ['6000', 'Salaries & Wages', 'expense', 'salaries'],
         ['6100', 'Rent', 'expense', null],
         ['6200', 'Utilities', 'expense', null],

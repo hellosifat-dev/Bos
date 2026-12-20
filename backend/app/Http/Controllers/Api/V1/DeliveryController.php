@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Models\Delivery;
+use App\Services\AuditService;
+use App\Services\PermissionService;
+use App\Services\WholesaleService;
+use App\Support\BusinessScope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/** Deliveries: packing, the driver's run, proof of delivery and cash collected at the door. */
+class DeliveryController extends CrudController
+{
+    protected string $model = Delivery::class;
+    protected string $module = 'delivery';
+    protected array $searchable = ['number', 'contact_name', 'phone', 'address', 'area'];
+    protected array $with = ['order:id,number,total,paid_total,payment_status', 'customer:id,name,phone', 'driver:id,first_name,last_name,phone'];
+    protected array $filters = ['status', 'driver_id', 'customer_id', 'area'];
+    protected string $orderBy = 'id';
+    protected string $orderDir = 'desc';
+
+    public function __construct(AuditService $audit, private WholesaleService $wholesale, private PermissionService $permissions)
+    {
+        parent::__construct($audit);
+    }
+
+    /** People who only deliver see their own runs. */
+    protected function query(Request $request): Builder
+    {
+        $q = parent::query($request)
+            ->when($request->query('date'), fn ($q, $v) => $q->where('scheduled_for', $v))
+            ->when($request->boolean('open'), fn ($q) => $q->whereIn('status', ['pending', 'packed', 'dispatched', 'failed']));
+        if ($request->boolean('mine') || !$this->canManage($request)) {
+            $q->where('driver_id', $request->user()->id);
+        }
+        return $q;
+    }
+
+    protected function rules(Request $request, ?Model $record = null): array
+    {
+        $business = app('current_business');
+        return [
+            'order_id'      => ['nullable', Rule::exists('orders', 'id')->where('business_id', $business->id)],
+            'customer_id'   => ['nullable', Rule::exists('customers', 'id')->where('business_id', $business->id)],
+            'contact_name'  => 'nullable|string|max:120',
+            'phone'         => 'nullable|string|max:40',
+            'address'       => [$record ? 'sometimes' : 'nullable', 'string', 'max:500'],
+            'area'          => 'nullable|string|max:80',
+            'driver_id'     => ['nullable', BusinessScope::member()],
+            'vehicle'       => 'nullable|string|max:40',
+            'scheduled_for' => 'nullable|date',
+            'cod_amount'    => 'nullable|numeric|min:0|max:99999999',
+            'notes'         => 'nullable|string|max:2000',
+            'branch_id'     => ['nullable', $this->inBusiness('branches')],
+        ];
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $response = parent::index($request);
+        $payload = $response->getData(true);
+
+        $base = Delivery::query();
+        if (!$this->canManage($request)) {
+            $base->where('driver_id', $request->user()->id);
+        }
+        $today = now()->toDateString();
+        $payload['summary'] = [
+            'to_pack'       => (clone $base)->where('status', 'pending')->count(),
+            'on_the_road'   => (clone $base)->where('status', 'dispatched')->count(),
+            'delivered_today' => (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', now()->startOfDay())->count(),
+            'failed'        => (clone $base)->where('status', 'failed')->count(),
+            'cash_to_collect' => round((float) (clone $base)->where('status', 'dispatched')->sum('cod_amount'), 2),
+            'cash_today'    => round((float) (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', now()->startOfDay())->sum('collected_amount'), 2),
+            'today'         => $today,
+        ];
+        return response()->json($payload);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate($this->rules($request));
+        $delivery = $this->wholesale->createDelivery(app('current_business'), $data);
+        $this->audit->record('create', $this->module, $delivery->id, null, $data);
+        return response()->json(['success' => true, 'message' => "Delivery {$delivery->number} created.", 'data' => $this->present($this->query($request)->findOrFail($delivery->id))], 201);
+    }
+
+    protected function prepare(array $data, Request $request, ?Model $record = null): array
+    {
+        if ($record && in_array($record->status, ['delivered', 'cancelled'], true) && array_diff(array_keys($data), ['notes'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['status' => ['This delivery is closed. Only the notes can change.']]);
+        }
+        unset($data['order_id']);
+        return $data;
+    }
+
+    /** Move it along: packed, dispatched, delivered, failed, cancelled or back to pending. */
+    public function status(Request $request, string $id): JsonResponse
+    {
+        /** @var Delivery $delivery */
+        $delivery = $this->find($request, $id);
+        $data = $request->validate([
+            'status'           => ['required', Rule::in(['pending', 'packed', 'dispatched', 'delivered', 'failed', 'cancelled'])],
+            'driver_id'        => ['nullable', BusinessScope::member()],
+            'vehicle'          => 'nullable|string|max:40',
+            'collected_amount' => 'nullable|numeric|min:0|max:99999999',
+            'method'           => 'nullable|in:cash,card,bank,mobile,other',
+            'received_by'      => 'nullable|string|max:120',
+            'failure_reason'   => 'nullable|string|max:255',
+            'scheduled_for'    => 'nullable|date',
+            'notes'            => 'nullable|string|max:500',
+        ]);
+
+        // A driver can only mark their own run delivered or failed.
+        if (!$this->canManage($request) && !in_array($data['status'], ['delivered', 'failed'], true)) {
+            return response()->json(['success' => false, 'message' => 'Only the dispatcher can do that.'], 403);
+        }
+
+        $delivery = $this->wholesale->advance(app('current_business'), $delivery, $data['status'], $data);
+        $this->audit->record('status', $this->module, $delivery->id, null, $data);
+        $messages = [
+            'packed' => 'Packed and ready to go.', 'dispatched' => 'Out for delivery.', 'delivered' => 'Delivered.',
+            'failed' => 'Marked as not delivered.', 'cancelled' => 'Delivery cancelled.', 'pending' => 'Back in the queue.',
+        ];
+        return response()->json(['success' => true, 'message' => $messages[$data['status']], 'data' => $this->present($delivery)]);
+    }
+
+    protected function beforeDelete(Model $record): ?string
+    {
+        return in_array($record->status, ['pending', 'cancelled'], true) ? null : 'Only a delivery that has not left can be deleted. Cancel it instead.';
+    }
+
+    private function canManage(Request $request): bool
+    {
+        return $this->permissions->userCan($request->user(), 'delivery.manage', app('current_business')->id);
+    }
+}
