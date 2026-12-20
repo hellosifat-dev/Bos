@@ -45,16 +45,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     setValidatedFor(token)
   }, [data, businessId, token, setUser, setPermissions])
 
-  // Signed in without an active business: if the user has exactly one, select it automatically.
+  // Signed in without an active business: open the first one (the main business); the header switcher changes it.
   useEffect(() => {
     if (!isSuccess || businessId || !token || autoPicked.current === token) return
     autoPicked.current = token
     setPicking(true)
     void (async () => {
       try {
-        const list = await businessApi.list({ per_page: 2 })
-        const items = list.data.data ?? []
-        if (items.length !== 1 || useAuthStore.getState().currentBusiness) return
+        const list = await businessApi.list({ per_page: 50 })
+        const items = [...(list.data.data ?? [])].sort((a, b) => Number(a.id) - Number(b.id))
+        if (items.length === 0 || useAuthStore.getState().currentBusiness) return
         const res = await businessApi.switch(String(items[0].id))
         if (!useAuthStore.getState().currentBusiness) {
           switchBusinessContext(res.data.data.business, res.data.data.permissions)

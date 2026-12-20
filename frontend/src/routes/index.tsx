@@ -89,6 +89,10 @@ const SupportPage         = lazyNamed(() => import('@/pages/support/SupportPage'
 const TicketDetailPage    = lazyNamed(() => import('@/pages/support/SupportPage'), 'TicketDetailPage')
 const MyRequestsPage      = lazyNamed(() => import('@/pages/support/MyRequestsPage'), 'MyRequestsPage')
 const MyRequestDetailPage = lazyNamed(() => import('@/pages/support/MyRequestsPage'), 'MyRequestDetailPage')
+const FloorPage           = lazyNamed(() => import('@/pages/restaurant/FloorPage'), 'FloorPage')
+const TabPage             = lazyNamed(() => import('@/pages/restaurant/TabPage'), 'TabPage')
+const KitchenPage         = lazyNamed(() => import('@/pages/restaurant/KitchenPage'), 'KitchenPage')
+const AppointmentsPage    = lazyNamed(() => import('@/pages/appointments/AppointmentsPage'), 'AppointmentsPage')
 const DealDetailPage = lazyNamed(crm, 'DealDetailPage')
 const LeadsPage      = lazyNamed(crm, 'LeadsPage')
 const ActivitiesPage = lazyNamed(crm, 'ActivitiesPage')
@@ -311,6 +315,10 @@ export const router = createBrowserRouter([
       { path: 'assets/:id',          element: guard('assets.view', <AssetDetailPage />) },
       { path: 'support',             element: guard('support.view', <SupportPage />) },
       { path: 'support/:id',         element: guard('support.view', <TicketDetailPage />) },
+      { path: 'floor',               element: guard('tables.view', <FloorPage />) },
+      { path: 'floor/tabs/:id',      element: guard('tables.view', <TabPage />) },
+      { path: 'kitchen',             element: guard('kitchen.view', <KitchenPage />) },
+      { path: 'appointments',        element: guard('appointments.view', <AppointmentsPage />) },
 
       // Purchasing
       { path: 'purchase-orders',          element: guard('purchasing.view', <PurchaseOrdersPage />) },

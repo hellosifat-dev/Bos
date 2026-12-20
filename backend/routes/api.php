@@ -58,6 +58,9 @@ use App\Http\Controllers\Api\V1\TaskController;
 use App\Http\Controllers\Api\V1\TicketCategoryController;
 use App\Http\Controllers\Api\V1\TicketController;
 use App\Http\Controllers\Api\V1\MyRequestController;
+use App\Http\Controllers\Api\V1\DiningTableController;
+use App\Http\Controllers\Api\V1\RestaurantController;
+use App\Http\Controllers\Api\V1\AppointmentController;
 use Illuminate\Support\Facades\Route;
 
 /** Register permission-guarded CRUD routes for a business-scoped resource. */
@@ -297,6 +300,32 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::post('ticket-categories',        [TicketCategoryController::class, 'store'])->middleware('permission:manage,support');
             Route::put('ticket-categories/{id}',    [TicketCategoryController::class, 'update'])->middleware('permission:manage,support');
             Route::delete('ticket-categories/{id}', [TicketCategoryController::class, 'destroy'])->middleware('permission:manage,support');
+
+            // Restaurant: floor plan, tabs, kitchen
+            Route::get('dining-tables',         [DiningTableController::class, 'index'])->middleware('permission:view,tables');
+            Route::post('dining-tables',        [DiningTableController::class, 'store'])->middleware('permission:manage,tables');
+            Route::put('dining-tables/{id}',    [DiningTableController::class, 'update'])->middleware('permission:manage,tables');
+            Route::delete('dining-tables/{id}', [DiningTableController::class, 'destroy'])->middleware('permission:manage,tables');
+            Route::get('floor',                 [RestaurantController::class, 'floor'])->middleware('permission:view,tables');
+            Route::get('tabs/history',          [RestaurantController::class, 'history'])->middleware('permission:view,tables');
+            Route::post('tabs',                 [RestaurantController::class, 'open'])->middleware('permission:create,tables');
+            Route::get('tabs/{id}',             [RestaurantController::class, 'show'])->middleware('permission:view,tables');
+            Route::put('tabs/{id}',             [RestaurantController::class, 'update'])->middleware('permission:edit,tables');
+            Route::post('tabs/{id}/items',      [RestaurantController::class, 'addItems'])->middleware('permission:create,tables');
+            Route::delete('tabs/{id}/items/{item}', [RestaurantController::class, 'removeItem'])->middleware('permission:create,tables');
+            Route::post('tabs/{id}/send',       [RestaurantController::class, 'send'])->middleware('permission:create,tables');
+            Route::post('tabs/{id}/pay',        [RestaurantController::class, 'pay'])->middleware('permission:pay,tables');
+            Route::post('tabs/{id}/move',       [RestaurantController::class, 'move'])->middleware('permission:edit,tables');
+            Route::post('tabs/{id}/cancel',     [RestaurantController::class, 'cancel'])->middleware('permission:delete,tables');
+            Route::put('tab-items/{item}/status', [RestaurantController::class, 'itemStatus']); // kitchen.edit or tables.edit, checked inside
+            Route::get('kitchen',               [RestaurantController::class, 'kitchen'])->middleware('permission:view,kitchen');
+
+            // Appointments
+            Route::get('appointments/day',      [AppointmentController::class, 'day'])->middleware('permission:view,appointments');
+            Route::get('appointments/settings', [AppointmentController::class, 'settings'])->middleware('permission:view,appointments');
+            Route::put('appointments/settings', [AppointmentController::class, 'updateSettings'])->middleware('permission:manage,appointments');
+            crud('appointments', AppointmentController::class, 'appointments');
+            Route::post('appointments/{id}/checkout', [AppointmentController::class, 'checkout'])->middleware('permission:pay,appointments');
 
             // ── Sales commission ────────────────────────────────────────
             crud('commission-rules', CommissionRuleController::class, 'commission');

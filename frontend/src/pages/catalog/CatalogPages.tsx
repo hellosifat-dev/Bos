@@ -64,6 +64,7 @@ export function UnitsPage() {
 interface ProductRow {
   id: number; name: string; sku: string; type: string; status: string
   sell_price: string; cost_price: string; stock_quantity: string | null; reorder_level: string; track_stock: boolean
+  duration_minutes?: number | null; options?: Array<{ name: string; price: number | string }> | null
   category?: { name: string }; brand?: { name: string }; unit?: { short_name: string }
 }
 
@@ -84,6 +85,15 @@ export function ProductsPage() {
         } },
         { key: 'status', header: 'Status', cell: (r) => statusBadge(r.status) },
       ]}
+      toForm={(r) => ({ ...r, options_text: (r.options ?? []).map((o) => `${o.name} = ${Number(o.price)}`).join('\n') })}
+      toPayload={(f) => {
+        const { options_text, ...rest } = f
+        const options = String(options_text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+          const [name, price] = l.split('=').map((p) => p.trim())
+          return { name, price: Number(price) || 0 }
+        }).filter((o) => o.name)
+        return { ...rest, options, duration_minutes: rest.duration_minutes === '' ? null : rest.duration_minutes }
+      }}
       fields={[
         { name: 'name', label: 'Name', required: true },
         { name: 'sku', label: 'SKU', required: true },
@@ -97,7 +107,10 @@ export function ProductsPage() {
         { name: 'sell_price', label: 'Selling price', type: 'number', defaultValue: 0 },
         { name: 'tax_rate', label: 'Tax rate (%)', type: 'number', defaultValue: 0 },
         { name: 'reorder_level', label: 'Reorder level', type: 'number', defaultValue: 0 },
+        { name: 'duration_minutes', label: 'Duration (minutes)', type: 'number', hint: 'Services only: how long a booking takes.' },
         statusField,
+        { name: 'options_text', label: 'Add-ons', type: 'textarea', span: 2, placeholder: 'Extra cheese = 40\nNo onion = 0',
+          hint: 'One per line: name = extra price. Staff pick these when they take an order.' },
         { name: 'opening_stock', label: 'Opening stock', type: 'number', createOnly: true },
         { name: 'warehouse_id', label: 'Into warehouse', type: 'select', createOnly: true,
           optionsFrom: { endpoint: '/warehouses' }, placeholder: 'Default warehouse' },
