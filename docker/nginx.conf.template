@@ -36,7 +36,7 @@ server {
 # Project website (site/ folder), served on its own domain from this same container.
 server {
     listen ${PORT};
-    server_name bos.sifat.codes;
+    server_name bos.sifat.codes about-bos.sifat.codes;
 
     root /var/www/site;
     index index.html;
