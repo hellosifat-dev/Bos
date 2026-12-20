@@ -26,6 +26,9 @@ class OrderController extends Controller
             'warehouse_id'         => ['nullable', $this->exists('warehouses')],
             'notes'                => 'nullable|string',
             'discount'             => 'nullable|numeric|min:0',
+            'due_date'             => 'nullable|date',
+            'coupon_code'          => $draftUpdate ? 'prohibited' : 'nullable|string|max:40',
+            'loyalty_points'       => $draftUpdate ? 'prohibited' : 'nullable|numeric|min:0',
             'items'                => [$draftUpdate ? 'sometimes' : 'required', 'array', 'min:1'],
             'items.*.product_id'   => ['required', $this->exists('products')],
             'items.*.quantity'     => 'required|numeric|gt:0',
@@ -45,7 +48,9 @@ class OrderController extends Controller
             ->with(['customer:id,name'])
             ->withCount('items')
             ->when($request->query('status'), fn ($q, $v) => $q->where('status', $v))
-            ->when($request->query('payment_status'), fn ($q, $v) => $q->where('payment_status', $v))
+            ->when($request->query('payment_status'), fn ($q, $v) => $q->whereIn('payment_status', explode(',', $v)))
+            ->when($request->boolean('overdue'), fn ($q) => $q->where('status', 'completed')->whereDate('due_date', '<', now()->toDateString())
+                ->whereRaw('total - returned_total - paid_total + refunded_total > 0.004'))
             ->when($request->query('channel'), fn ($q, $v) => $q->where('channel', $v))
             ->when($request->query('customer_id'), fn ($q, $v) => $q->where('customer_id', $v))
             ->when($request->query('date_from'), fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
@@ -93,7 +98,9 @@ class OrderController extends Controller
 
     public function complete(string $id): JsonResponse
     {
-        $order = $this->sales->complete(Order::findOrFail($id));
+        $order = Order::findOrFail($id);
+        $this->sales->checkCredit($order, (float) $order->paid_total - (float) $order->refunded_total);
+        $order = $this->sales->complete($order);
         $this->audit->record('complete', 'orders', $order->id);
 
         return response()->json(['success' => true, 'message' => 'Order completed.', 'data' => $order->fresh(['items', 'payments'])]);

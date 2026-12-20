@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
@@ -13,6 +13,7 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { AsyncCombobox } from '@/components/ui/AsyncCombobox'
 import { getErrorMessage, money } from '@/utils/format'
+import { RewardsFields, noRewards, type Rewards } from '@/components/sales/RewardsFields'
 
 interface ProductOpt { id: number; name: string; sku?: string; sell_price: string; tax_rate: string }
 interface Line { key: number; product: ProductOpt | null; quantity: string; unit_price: string; discount: string }
@@ -22,6 +23,7 @@ const newLine = (): Line => ({ key: ++lineKey, product: null, quantity: '1', uni
 
 export function OrderFormPage() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const submitting = useRef(false)
@@ -29,6 +31,8 @@ export function OrderFormPage() {
   const [warehouse, setWarehouse] = useState('')
   const [notes, setNotes] = useState('')
   const [discount, setDiscount] = useState('0')
+  const [dueDate, setDueDate] = useState('')
+  const [rewards, setRewards] = useState<Rewards>(noRewards)
   const [lines, setLines] = useState<Line[]>(() => [newLine()])
 
   // Warehouses are a short list; products and customers are searched on the server.
@@ -37,12 +41,20 @@ export function OrderFormPage() {
     queryFn: () => apiClient.get('/warehouses', { params: { all: 1 } }).then((r) => r.data.data as Array<{ id: number; name: string }>),
   })
 
+  // Coming from a customer's page: start with that customer.
+  const preset = params.get('customer')
+  useQuery({
+    queryKey: ['customer', preset], enabled: !!preset && !id,
+    queryFn: () => apiClient.get(`/customers/${preset}`).then((r) => { setCustomer(r.data.data as Customer); return r.data.data }),
+  })
+
   const { data: existing, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['order', id], queryFn: () => ordersApi.get(id!), enabled: !!id })
   useEffect(() => {
     if (!existing) return
     setCustomer(existing.customer ?? null)
     setWarehouse(existing.warehouse_id ? String(existing.warehouse_id) : '')
     setNotes(existing.notes ?? '')
+    setDueDate((existing as Order & { due_date?: string | null }).due_date?.slice(0, 10) ?? '')
     const lineDisc = (existing.items ?? []).reduce((s, i) => s + Number(i.discount), 0)
     setDiscount(String(Math.max(Number(existing.discount_total) - lineDisc, 0)))
     const items = existing.items ?? []
@@ -65,8 +77,10 @@ export function OrderFormPage() {
       tax += Math.round((gross - d) * Number(p.tax_rate)) / 100
     }
     const orderDisc = Math.min(Number(discount) || 0, sub - disc + tax)
-    return { sub, tax, disc: disc + orderDisc, total: sub - disc + tax - orderDisc }
-  }, [lines, discount])
+    const net = Math.max(sub - disc - orderDisc, 0)
+    const extra = id ? 0 : Math.min(rewards.couponDiscount + rewards.pointsValue, Math.max(sub - disc + tax - orderDisc, 0))
+    return { sub, tax, net, disc: disc + orderDisc + extra, total: sub - disc + tax - orderDisc - extra }
+  }, [lines, discount, rewards, id])
 
   const save = useMutation({
     mutationFn: async (complete: boolean): Promise<{ order: Order; completeError?: unknown }> => {
@@ -75,6 +89,7 @@ export function OrderFormPage() {
         warehouse_id: warehouse ? Number(warehouse) : null,
         notes: notes || undefined,
         discount: Number(discount) || 0,
+        due_date: dueDate || null,
         items: lines.filter((l) => l.product).map((l) => ({
           product_id: Number(l.product!.id), quantity: Number(l.quantity),
           unit_price: l.unit_price === '' ? undefined : Number(l.unit_price), discount: Number(l.discount) || 0,
@@ -82,7 +97,7 @@ export function OrderFormPage() {
       }
       if (!id) {
         // New order: created and completed atomically in one request.
-        return { order: await ordersApi.create({ ...payload, complete }) }
+        return { order: await ordersApi.create({ ...payload, complete, coupon_code: rewards.couponCode || undefined, loyalty_points: rewards.points || undefined }) }
       }
       // Editing a draft: the update endpoint has no `complete` flag, so complete separately.
       const order = await ordersApi.update(Number(id), payload)
@@ -196,6 +211,9 @@ export function OrderFormPage() {
         <Card>
           <CardBody className="space-y-4">
             <Input label="Order discount" type="number" min="0" step="any" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+            {!id && <RewardsFields amount={totals.net} hasCustomer={!!customer} customerPoints={Number(customer?.loyalty_points ?? 0)} value={rewards} onChange={setRewards} />}
+            <Input label="Payment due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)}
+                   hint={customer?.payment_terms_days ? `Leave empty to use ${customer.name}'s ${customer.payment_terms_days}-day terms.` : 'Leave empty if paid on the spot.'} />
             <div>
               <label htmlFor="order-notes" className="mb-1 block text-sm font-medium text-gray-700">Notes</label>
               <textarea id="order-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}

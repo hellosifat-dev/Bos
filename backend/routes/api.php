@@ -6,6 +6,17 @@ use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\PurchaseOrderController;
 use App\Http\Controllers\Api\V1\SupplierBillController;
 use App\Http\Controllers\Api\V1\SupplierController;
+use App\Http\Controllers\Api\V1\ActivityController;
+use App\Http\Controllers\Api\V1\CampaignController;
+use App\Http\Controllers\Api\V1\CommissionController;
+use App\Http\Controllers\Api\V1\CommissionRuleController;
+use App\Http\Controllers\Api\V1\CouponController;
+use App\Http\Controllers\Api\V1\DealController;
+use App\Http\Controllers\Api\V1\LeadController;
+use App\Http\Controllers\Api\V1\LoyaltyController;
+use App\Http\Controllers\Api\V1\PipelineStageController;
+use App\Http\Controllers\Api\V1\QuotationController;
+use App\Http\Controllers\Api\V1\SegmentController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -155,6 +166,7 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
 
             // ── Phase 3: Sales & POS ────────────────────────────────────
             crud('customers', CustomerController::class, 'customers');
+            Route::get('customers/{id}/statement', [CustomerController::class, 'statement'])->middleware('permission:view,customers');
 
             Route::get('orders',                  [OrderController::class, 'index'])->middleware('permission:view,orders');
             Route::post('orders',                 [OrderController::class, 'store'])->middleware('permission:create,orders');
@@ -167,6 +179,44 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
 
             Route::get('pos/products',  [PosController::class, 'products'])->middleware('permission:view,pos');
             Route::post('pos/checkout', [PosController::class, 'checkout'])->middleware('permission:create,pos');
+
+            // ── CRM: leads, pipeline, follow-ups, quotations ───────────
+            crud('leads', LeadController::class, 'crm');
+            Route::post('leads/{id}/convert', [LeadController::class, 'convert'])->middleware('permission:edit,crm');
+            crud('pipeline-stages', PipelineStageController::class, 'crm');
+            Route::get('deals/board',          [DealController::class, 'board'])->middleware('permission:view,crm');
+            crud('deals', DealController::class, 'crm');
+            Route::post('deals/{id}/move',     [DealController::class, 'move'])->middleware('permission:edit,crm');
+            crud('activities', ActivityController::class, 'crm');
+            Route::post('activities/{id}/complete', [ActivityController::class, 'complete'])->middleware('permission:edit,crm');
+
+            Route::get('quotations',                [QuotationController::class, 'index'])->middleware('permission:view,quotations');
+            Route::post('quotations',               [QuotationController::class, 'store'])->middleware('permission:create,quotations');
+            Route::get('quotations/{id}',           [QuotationController::class, 'show'])->middleware('permission:view,quotations');
+            Route::put('quotations/{id}',           [QuotationController::class, 'update'])->middleware('permission:edit,quotations');
+            Route::delete('quotations/{id}',        [QuotationController::class, 'destroy'])->middleware('permission:delete,quotations');
+            Route::post('quotations/{id}/convert',  [QuotationController::class, 'convert'])->middleware(['permission:edit,quotations', 'permission:create,orders']);
+            Route::post('quotations/{id}/{status}', [QuotationController::class, 'status'])->whereIn('status', ['sent', 'accepted', 'declined'])->middleware('permission:edit,quotations');
+
+            // ── Marketing: coupons, loyalty, segments, campaigns ───────
+            Route::post('coupons/check', [CouponController::class, 'check'])->middleware('permission:view,pos');
+            crud('coupons', CouponController::class, 'marketing');
+            Route::post('segments/preview',     [SegmentController::class, 'preview'])->middleware('permission:view,marketing');
+            crud('segments', SegmentController::class, 'marketing');
+            Route::get('segments/{id}/members', [SegmentController::class, 'members'])->middleware('permission:view,marketing');
+            Route::get('segments/{id}/export',  [SegmentController::class, 'export'])->middleware('permission:view,marketing');
+            crud('campaigns', CampaignController::class, 'marketing');
+            Route::post('campaigns/{id}/send',    [CampaignController::class, 'send'])->middleware('permission:edit,marketing');
+            Route::get('campaigns/{id}/audience', [CampaignController::class, 'audience'])->middleware('permission:view,marketing');
+            Route::get('loyalty',                  [LoyaltyController::class, 'index'])->middleware('permission:view,loyalty');
+            Route::put('loyalty/settings',         [LoyaltyController::class, 'updateSettings'])->middleware('permission:manage,loyalty');
+            Route::post('loyalty/adjust',          [LoyaltyController::class, 'adjust'])->middleware('permission:edit,loyalty');
+            Route::get('loyalty/customers/{id}',   [LoyaltyController::class, 'history'])->middleware('permission:view,customers');
+
+            // ── Sales commission ────────────────────────────────────────
+            crud('commission-rules', CommissionRuleController::class, 'commission');
+            Route::get('commission/summary', [CommissionController::class, 'summary'])->middleware('permission:view,commission');
+            Route::get('commission/entries', [CommissionController::class, 'entries'])->middleware('permission:view,commission');
 
             // ── Purchasing ──────────────────────────────────────────────
             crud('suppliers', SupplierController::class, 'suppliers');
@@ -231,6 +281,8 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
                 Route::get('inventory',     [ReportController::class, 'inventory'])->middleware('permission:view,inventory');
                 Route::get('expenses',      [ReportController::class, 'expenses'])->middleware('permission:view,expenses');
                 Route::get('payables',      [ReportController::class, 'payables'])->middleware('permission:view,purchasing');
+                Route::get('receivables',   [ReportController::class, 'receivables'])->middleware('permission:view,payments');
+                Route::get('crm',           [ReportController::class, 'crm'])->middleware('permission:view,crm');
                 Route::get('purchases',     [ReportController::class, 'purchases'])->middleware('permission:view,purchasing');
             });
 

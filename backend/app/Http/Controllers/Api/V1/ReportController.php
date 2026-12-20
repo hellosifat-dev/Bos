@@ -191,6 +191,65 @@ class ReportController extends Controller
         return response()->json(['success' => true, 'data' => ['from' => $from, 'to' => $to, 'by_account' => $rows, 'total' => round($rows->sum('amount'), 2)]]);
     }
 
+    /** What customers owe, split by how late it is (from the due date, or the sale date when there is none). */
+    public function receivables(): JsonResponse
+    {
+        $today = now()->startOfDay();
+        $rows = Order::with('customer:id,name,phone,credit_limit')->where('status', 'completed')
+            ->whereRaw('total - returned_total - paid_total + refunded_total > 0.004')
+            ->get()
+            ->groupBy(fn ($o) => $o->customer_id ?? 0)
+            ->map(function ($orders) use ($today) {
+                $row = ['current' => 0.0, 'd1_30' => 0.0, 'd31_60' => 0.0, 'd61_90' => 0.0, 'd90_plus' => 0.0, 'total' => 0.0];
+                foreach ($orders as $o) {
+                    $due  = ($o->due_date ?? $o->completed_at ?? $o->created_at)->copy()->startOfDay();
+                    $late = $due->lt($today) ? (int) $due->diffInDays($today) : 0;
+                    $key  = match (true) { $late <= 0 => 'current', $late <= 30 => 'd1_30', $late <= 60 => 'd31_60', $late <= 90 => 'd61_90', default => 'd90_plus' };
+                    $row[$key] += $o->balance_due;
+                    $row['total'] += $o->balance_due;
+                }
+                $c = $orders->first()->customer;
+                return array_map(fn ($v) => is_float($v) ? round($v, 2) : $v, $row) + [
+                    'customer_id' => $c?->id, 'customer' => $c?->name ?? 'Walk-in customers', 'phone' => $c?->phone,
+                    'credit_limit' => $c?->credit_limit, 'invoices' => $orders->count(),
+                ];
+            })->sortByDesc('total')->values();
+
+        $totals = [];
+        foreach (['current', 'd1_30', 'd31_60', 'd61_90', 'd90_plus', 'total'] as $k) {
+            $totals[$k] = round((float) $rows->sum($k), 2);
+        }
+        return response()->json(['success' => true, 'data' => ['rows' => $rows, 'totals' => $totals]]);
+    }
+
+    /** Pipeline, wins and losses, and where leads come from. */
+    public function crm(Request $request): JsonResponse
+    {
+        [$from, $to] = [$request->query('from', now()->startOfMonth()->toDateString()), $request->query('to', now()->toDateString())];
+        $closed = \App\Models\Deal::whereIn('status', ['won', 'lost'])->whereBetween('closed_at', ["{$from} 00:00:00", "{$to} 23:59:59"])->get();
+        $won = $closed->where('status', 'won');
+        $leads = \App\Models\Lead::whereBetween('created_at', ["{$from} 00:00:00", "{$to} 23:59:59"])->get();
+
+        return response()->json(['success' => true, 'data' => [
+            'pipeline' => \App\Models\PipelineStage::where('kind', 'open')->orderBy('position')->withCount(['deals' => fn ($q) => $q->where('status', 'open')])
+                ->withSum(['deals as value' => fn ($q) => $q->where('status', 'open')], 'value')->get(['id', 'name', 'probability']),
+            'won' => ['count' => $won->count(), 'value' => round((float) $won->sum('value'), 2)],
+            'lost' => ['count' => $closed->where('status', 'lost')->count(), 'value' => round((float) $closed->where('status', 'lost')->sum('value'), 2)],
+            'win_rate' => $closed->count() ? round($won->count() * 100 / $closed->count(), 1) : null,
+            'lost_reasons' => $closed->where('status', 'lost')->groupBy(fn ($d) => $d->lost_reason ?: 'No reason given')->map->count(),
+            'leads' => [
+                'total' => $leads->count(),
+                'converted' => $leads->where('status', 'converted')->count(),
+                'by_source' => $leads->groupBy(fn ($l) => $l->source ?: 'unknown')->map->count(),
+            ],
+            'quotations' => [
+                'sent' => \App\Models\Quotation::whereBetween('quote_date', [$from, $to])->count(),
+                'converted' => \App\Models\Quotation::whereBetween('quote_date', [$from, $to])->where('status', 'converted')->count(),
+                'value_converted' => round((float) \App\Models\Quotation::whereBetween('quote_date', [$from, $to])->where('status', 'converted')->sum('total'), 2),
+            ],
+        ]]);
+    }
+
     /** What we owe each supplier, split by how late it is. */
     public function payables(): JsonResponse
     {

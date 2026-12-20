@@ -36,7 +36,7 @@ class SearchController extends Controller
 
         if ($can('customers')) {
             foreach ($match(Customer::query(), ['name', 'email', 'phone'])->limit(5)->get() as $c) {
-                $out[] = ['type' => 'Customer', 'title' => $c->name, 'subtitle' => $c->phone ?: $c->email, 'link' => '/app/customers?search=' . urlencode($c->name)];
+                $out[] = ['type' => 'Customer', 'title' => $c->name, 'subtitle' => $c->phone ?: $c->email, 'link' => "/app/customers/{$c->id}"];
             }
         }
         if ($can('products')) {
@@ -47,6 +47,19 @@ class SearchController extends Controller
         if ($can('orders')) {
             foreach ($match(Order::query(), ['number'])->latest()->limit(5)->get() as $o) {
                 $out[] = ['type' => 'Order', 'title' => $o->number, 'subtitle' => number_format((float) $o->total, 2) . ' · ' . $o->status, 'link' => "/app/orders/{$o->id}"];
+            }
+        }
+        if ($can('crm')) {
+            foreach ($match(\App\Models\Lead::query(), ['name', 'company', 'phone', 'email'])->limit(5)->get() as $l) {
+                $out[] = ['type' => 'Lead', 'title' => $l->name, 'subtitle' => $l->company ?: $l->phone, 'link' => '/app/crm/leads?search=' . urlencode($l->name)];
+            }
+            foreach ($match(\App\Models\Deal::query(), ['title'])->limit(5)->get() as $d) {
+                $out[] = ['type' => 'Deal', 'title' => $d->title, 'subtitle' => number_format((float) $d->value, 2) . ' · ' . $d->status, 'link' => "/app/crm/deals/{$d->id}"];
+            }
+        }
+        if ($can('quotations')) {
+            foreach ($match(\App\Models\Quotation::query(), ['number'])->latest()->limit(5)->get() as $q) {
+                $out[] = ['type' => 'Quotation', 'title' => $q->number, 'subtitle' => number_format((float) $q->total, 2) . ' · ' . $q->status, 'link' => "/app/quotations/{$q->id}"];
             }
         }
         if ($can('suppliers')) {

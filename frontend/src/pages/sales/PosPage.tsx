@@ -15,6 +15,7 @@ import { AsyncCombobox } from '@/components/ui/AsyncCombobox'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { getErrorMessage, money } from '@/utils/format'
 import { Invoice } from './OrderDetailPage'
+import { RewardsFields, noRewards, type Rewards } from '@/components/sales/RewardsFields'
 
 interface CartLine { product: PosProduct; quantity: number; discount: number }
 interface Receipt { order: Order | null; number?: string; change: number }
@@ -30,6 +31,7 @@ export function PosPage() {
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [cart, setCart] = useState<CartLine[]>([])
   const [discount, setDiscount] = useState('')
+  const [rewards, setRewards] = useState<Rewards>(noRewards)
   const [method, setMethod] = useState('cash')
   const [tendered, setTendered] = useState('')
   const [receipt, setReceipt] = useState<Receipt | null>(null)
@@ -71,19 +73,23 @@ export function PosPage() {
       tax += Math.round((gross - d) * Number(l.product.tax_rate)) / 100
     }
     const orderDisc = Math.min(Number(discount) || 0, sub - disc + tax)
-    return { sub, tax, disc: disc + orderDisc, total: Math.round((sub - disc + tax - orderDisc) * 100) / 100 }
-  }, [cart, discount])
+    const net = Math.max(sub - disc - orderDisc, 0)
+    const extra = Math.min(rewards.couponDiscount + rewards.pointsValue, Math.max(sub - disc + tax - orderDisc, 0))
+    return { sub, tax, net, disc: disc + orderDisc + extra, total: Math.round((sub - disc + tax - orderDisc - extra) * 100) / 100 }
+  }, [cart, discount, rewards])
 
   const paid = method === 'cash' ? Math.min(Number(tendered) || totals.total, totals.total) : totals.total
   const change = method === 'cash' && Number(tendered) > totals.total ? Number(tendered) - totals.total : 0
 
-  const resetSale = () => { setCart([]); setDiscount(''); setTendered(''); setCustomer(null) }
+  const resetSale = () => { setCart([]); setDiscount(''); setTendered(''); setCustomer(null); setRewards(noRewards) }
 
   const checkout = useMutation({
     mutationFn: () => posApi.checkout({
       customer_id: customer ? Number(customer.id) : null,
       warehouse_id: warehouse ? Number(warehouse) : null,
       discount: Number(discount) || 0,
+      coupon_code: rewards.couponCode || undefined,
+      loyalty_points: rewards.points || undefined,
       items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity, discount: l.discount })),
       payments: paid > 0 ? [{ amount: Math.round(paid * 100) / 100, method }] : [],
       tendered: Number(tendered) || undefined,
@@ -198,6 +204,7 @@ export function PosPage() {
             <span className="text-gray-500">Discount</span>
             <div className="w-28"><Input type="number" min="0" step="any" aria-label="Order discount" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
           </div>
+          <RewardsFields compact amount={totals.net} hasCustomer={!!customer} customerPoints={Number(customer?.loyalty_points ?? 0)} value={rewards} onChange={setRewards} />
           <div className="flex justify-between border-t pt-2 text-lg font-bold"><span>Total</span><span>{money(totals.total)}</span></div>
           <div className="grid grid-cols-2 gap-2">
             <Select aria-label="Payment method" value={method} onChange={(e) => setMethod(e.target.value)} options={paymentMethods} />

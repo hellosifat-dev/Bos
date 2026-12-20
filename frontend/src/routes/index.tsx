@@ -70,6 +70,24 @@ const BillDetailPage          = lazyNamed(purchasing, 'BillDetailPage')
 const SuppliersPage           = lazyNamed(purchasing, 'SuppliersPage')
 const SupplierStatementPage   = lazyNamed(purchasing, 'SupplierStatementPage')
 const PurchaseReportsPage     = lazyNamed(purchasing, 'PurchaseReportsPage')
+const crm = () => import('@/pages/crm')
+const DealsBoardPage = lazyNamed(crm, 'DealsBoardPage')
+const DealDetailPage = lazyNamed(crm, 'DealDetailPage')
+const LeadsPage      = lazyNamed(crm, 'LeadsPage')
+const ActivitiesPage = lazyNamed(crm, 'ActivitiesPage')
+const CrmReportPage  = lazyNamed(crm, 'CrmReportPage')
+const quotations = () => import('@/pages/quotations')
+const QuotationsPage      = lazyNamed(quotations, 'QuotationsPage')
+const QuotationFormPage   = lazyNamed(quotations, 'QuotationFormPage')
+const QuotationDetailPage = lazyNamed(quotations, 'QuotationDetailPage')
+const marketing = () => import('@/pages/marketing')
+const CouponsPage   = lazyNamed(marketing, 'CouponsPage')
+const SegmentsPage  = lazyNamed(marketing, 'SegmentsPage')
+const CampaignsPage = lazyNamed(marketing, 'CampaignsPage')
+const LoyaltyPage   = lazyNamed(marketing, 'LoyaltyPage')
+const CustomerDetailPage = lazyNamed(() => import('@/pages/sales/CustomerDetailPage'), 'CustomerDetailPage')
+const ReceivablesPage    = lazyNamed(() => import('@/pages/sales/ReceivablesPage'), 'ReceivablesPage')
+const CommissionPage     = lazyNamed(() => import('@/pages/hr/CommissionPage'), 'CommissionPage')
 const AppsHomePage     = lazyNamed(() => import('@/pages/home/AppsHomePage'), 'AppsHomePage')
 const ApprovalsPage    = lazyNamed(() => import('@/pages/approvals/ApprovalsPage'), 'ApprovalsPage')
 const AppsSettingsPage = lazyNamed(() => import('@/pages/settings/AppsSettingsPage'), 'AppsSettingsPage')
@@ -243,6 +261,22 @@ export const router = createBrowserRouter([
       { path: 'orders/:id',      element: guard('orders.view', <OrderDetailPage />) },
       { path: 'orders/:id/edit', element: guard('orders.edit', <OrderFormPage />) },
       { path: 'customers',       element: guard('customers.view', <CustomersPage />) },
+      { path: 'customers/:id',   element: guard('customers.view', <CustomerDetailPage />) },
+      { path: 'receivables',     element: guard('payments.view', <ReceivablesPage />) },
+      { path: 'crm/deals',       element: guard('crm.view', <DealsBoardPage />) },
+      { path: 'crm/deals/:id',   element: guard('crm.view', <DealDetailPage />) },
+      { path: 'crm/leads',       element: guard('crm.view', <LeadsPage />) },
+      { path: 'crm/activities',  element: guard('crm.view', <ActivitiesPage />) },
+      { path: 'crm/report',      element: guard('crm.view', <CrmReportPage />) },
+      { path: 'quotations',          element: guard('quotations.view', <QuotationsPage />) },
+      { path: 'quotations/new',      element: guard('quotations.create', <QuotationFormPage />) },
+      { path: 'quotations/:id',      element: guard('quotations.view', <QuotationDetailPage />) },
+      { path: 'quotations/:id/edit', element: guard('quotations.edit', <QuotationFormPage />) },
+      { path: 'marketing/coupons',   element: guard('marketing.view', <CouponsPage />) },
+      { path: 'marketing/segments',  element: guard('marketing.view', <SegmentsPage />) },
+      { path: 'marketing/campaigns', element: guard('marketing.view', <CampaignsPage />) },
+      { path: 'marketing/loyalty',   element: guard('loyalty.view', <LoyaltyPage />) },
+      { path: 'commission',          element: guard('commission.view', <CommissionPage />) },
 
       // Purchasing
       { path: 'purchase-orders',          element: guard('purchasing.view', <PurchaseOrdersPage />) },

@@ -42,6 +42,18 @@ return [
             'modules' => ['pos', 'orders', 'customers', 'payments', 'returns'],
             'types' => $trading,
         ],
+        'crm' => [
+            'label' => 'CRM', 'group' => 'Sell', 'icon' => 'handshake', 'href' => '/app/crm/deals',
+            'description' => 'Leads, the deal pipeline, follow-ups and quotations.',
+            'modules' => ['crm', 'quotations'],
+            'types' => array_values(array_diff($all, ['restaurant', 'pharmacy'])),
+        ],
+        'marketing' => [
+            'label' => 'Marketing', 'group' => 'Sell', 'icon' => 'megaphone', 'href' => '/app/marketing/coupons',
+            'description' => 'Coupons, loyalty points, customer segments and campaigns.',
+            'modules' => ['marketing', 'loyalty'],
+            'types' => $trading,
+        ],
         'catalog' => [
             'label' => 'Products', 'group' => 'Stock', 'icon' => 'package', 'href' => '/app/products',
             'description' => 'Products, categories, brands and units.',
@@ -69,7 +81,7 @@ return [
         'payroll' => [
             'label' => 'Payroll', 'group' => 'Team', 'icon' => 'banknote', 'href' => '/app/payroll',
             'description' => 'Monthly payroll runs and payslips.',
-            'modules' => ['payroll', 'salary'],
+            'modules' => ['payroll', 'salary', 'commission'],
             'types' => $all,
         ],
         'accounting' => [

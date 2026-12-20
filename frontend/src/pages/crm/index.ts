@@ -1,0 +1,5 @@
+export { DealsBoardPage } from './DealsBoardPage'
+export { DealDetailPage } from './DealDetailPage'
+export { LeadsPage } from './LeadsPage'
+export { ActivitiesPage } from './ActivitiesPage'
+export { CrmReportPage } from './CrmReportPage'

@@ -41,12 +41,25 @@ class SalesService
                 'channel'      => $data['channel'],
                 'status'       => 'draft',
                 'notes'        => $data['notes'] ?? null,
+                'due_date'     => $data['due_date'] ?? null,
                 'created_by'   => auth()->id(),
             ]);
 
-            $this->writeItems($order, $data['items'], (float) ($data['discount'] ?? 0));
+            // Coupon and loyalty points become part of the order-level discount.
+            $manual = (float) ($data['discount'] ?? 0);
+            $extra  = ['coupon_discount' => 0, 'loyalty_discount' => 0];
+            if (!empty($data['coupon_code']) || (float) ($data['loyalty_points'] ?? 0) > 0) {
+                $net   = max($this->previewNet($data['items']) - $manual, 0);
+                $extra = app(MarketingService::class)->reserve($business, $data, $net);
+                $order->update($extra);
+                app(MarketingService::class)->attach($order);
+            }
+
+            $this->writeItems($order, $data['items'], $manual + (float) $extra['coupon_discount'] + (float) $extra['loyalty_discount']);
 
             if (!empty($data['complete'])) {
+                $paying = (float) collect($data['payments'] ?? [])->sum('amount');
+                $this->checkCredit($order->refresh(), $paying);
                 $this->complete($order);
             }
 
@@ -80,6 +93,38 @@ class SalesService
             }
             return $order->fresh(['items', 'payments', 'customer']);
         });
+    }
+
+    /** Order value after line discounts, before tax: what a coupon is measured against. */
+    private function previewNet(array $items): float
+    {
+        $net = 0.0;
+        foreach ($items as $line) {
+            $product = Product::find($line['product_id'] ?? null);
+            $price   = isset($line['unit_price']) ? (float) $line['unit_price'] : (float) ($product?->sell_price ?? 0);
+            $gross   = round((float) ($line['quantity'] ?? 0) * $price, 2);
+            $net    += max($gross - (float) ($line['discount'] ?? 0), 0);
+        }
+        return round($net, 2);
+    }
+
+    /**
+     * A customer with a credit limit cannot owe more than it once this sale is
+     * done. $paying is what is paid at the counter right now.
+     */
+    public function checkCredit(Order $order, float $paying = 0): void
+    {
+        $customer = $order->customer;
+        if (!$customer || $customer->credit_limit === null) {
+            return;
+        }
+        $owed = $customer->outstanding() + max((float) $order->total - $paying, 0);
+        if ($owed > (float) $customer->credit_limit + 0.004) {
+            throw ValidationException::withMessages(['customer_id' => [sprintf(
+                '%s would owe %s, over their credit limit of %s. Take a payment now or raise the limit.',
+                $customer->name, number_format($owed, 2), number_format((float) $customer->credit_limit, 2)
+            )]]);
+        }
     }
 
     private function writeItems(Order $order, array $items, float $orderDiscount): void
@@ -166,9 +211,15 @@ class SalesService
                 }
             }
 
-            $order->update(['status' => 'completed', 'completed_at' => now()]);
+            // Credit customers get a due date from their payment terms.
+            $due = $order->due_date;
+            if (!$due && $order->customer && (int) $order->customer->payment_terms_days > 0) {
+                $due = now()->addDays((int) $order->customer->payment_terms_days)->toDateString();
+            }
+            $order->update(['status' => 'completed', 'completed_at' => now(), 'due_date' => $due]);
             $this->accounting->recordSale($order);
             $this->refreshPaymentStatus($order);
+            app(MarketingService::class)->afterComplete($order->refresh());
 
             return $order;
         });
@@ -202,6 +253,7 @@ class SalesService
             }
 
             $order->update(['status' => 'cancelled']);
+            app(MarketingService::class)->release($order);
             if ((float) $order->refunded_total > 0) {
                 $order->update(['payment_status' => 'refunded']);
             }
@@ -290,6 +342,7 @@ class SalesService
             $value = round($value, 2);
             $order->increment('returned_total', $value);
             $this->accounting->recordReturn($order, $value, $returnedQty);
+            app(MarketingService::class)->afterReturn($order, $value);
             $order->refresh();
 
             // Refund whatever was paid beyond the reduced order value.

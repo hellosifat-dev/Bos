@@ -5,7 +5,8 @@ import {
   Package, Layers, Tags, Ruler, Warehouse, Boxes, Lock, ShoppingCart, CreditCard, ClipboardList, UserCheck,
   Briefcase, Network, BadgeCheck, CalendarCheck, CalendarOff, Banknote,
   Calculator, Receipt, BookOpen, NotebookPen, BarChart3, LayoutGrid, Inbox, ToggleRight,
-  Truck, FileSpreadsheet, Factory, PieChart,
+  Truck, FileSpreadsheet, Factory, PieChart, Handshake, Kanban, UserPlus, ListChecks, FileSignature,
+  Megaphone, Ticket, UsersRound, Send, Gift, HandCoins, Wallet,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
@@ -30,6 +31,24 @@ export const navItems: NavItem[] = [
       { label: 'POS', icon: CreditCard, href: '/app/pos', module: 'pos' },
       { label: 'Orders', icon: ClipboardList, href: '/app/orders', module: 'orders' },
       { label: 'Customers', icon: UserCheck, href: '/app/customers', module: 'customers' },
+      { label: 'Quotations', icon: FileSignature, href: '/app/quotations', module: 'quotations' },
+      { label: 'Money owed', icon: Wallet, href: '/app/receivables', module: 'payments' },
+    ],
+  },
+  {
+    label: 'CRM', icon: Handshake, children: [
+      { label: 'Deals', icon: Kanban, href: '/app/crm/deals', module: 'crm' },
+      { label: 'Leads', icon: UserPlus, href: '/app/crm/leads', module: 'crm' },
+      { label: 'Follow-ups', icon: ListChecks, href: '/app/crm/activities', module: 'crm' },
+      { label: 'Pipeline report', icon: PieChart, href: '/app/crm/report', module: 'crm' },
+    ],
+  },
+  {
+    label: 'Marketing', icon: Megaphone, children: [
+      { label: 'Coupons', icon: Ticket, href: '/app/marketing/coupons', module: 'marketing' },
+      { label: 'Customer lists', icon: UsersRound, href: '/app/marketing/segments', module: 'marketing' },
+      { label: 'Campaigns', icon: Send, href: '/app/marketing/campaigns', module: 'marketing' },
+      { label: 'Loyalty points', icon: Gift, href: '/app/marketing/loyalty', module: 'loyalty' },
     ],
   },
   {
@@ -62,6 +81,7 @@ export const navItems: NavItem[] = [
       { label: 'Attendance', icon: CalendarCheck, href: '/app/attendance', module: 'attendance' },
       { label: 'Leave', icon: CalendarOff, href: '/app/leave', module: 'leave' },
       { label: 'Payroll', icon: Banknote, href: '/app/payroll', module: 'payroll' },
+      { label: 'Commission', icon: HandCoins, href: '/app/commission', module: 'commission' },
     ],
   },
   {
