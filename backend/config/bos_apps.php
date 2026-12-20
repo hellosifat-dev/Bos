@@ -84,6 +84,24 @@ return [
             'modules' => ['payroll', 'salary', 'commission'],
             'types' => $all,
         ],
+        'projects' => [
+            'label' => 'Projects', 'group' => 'Office', 'icon' => 'folder-kanban', 'href' => '/app/projects',
+            'description' => 'Projects, task boards, checklists, comments and time logs.',
+            'modules' => ['projects', 'tasks'],
+            'types' => array_values(array_diff($all, ['restaurant', 'pharmacy', 'retail', 'ecommerce'])),
+        ],
+        'office' => [
+            'label' => 'Office', 'group' => 'Office', 'icon' => 'building', 'href' => '/app/notices',
+            'description' => 'Notice board, shared calendar and holidays, and company documents.',
+            'modules' => ['notices', 'calendar', 'documents'],
+            'types' => $all,
+        ],
+        'assets' => [
+            'label' => 'Assets', 'group' => 'Office', 'icon' => 'monitor', 'href' => '/app/assets',
+            'description' => 'Office equipment: who has what, repairs and monthly depreciation.',
+            'modules' => ['assets'],
+            'types' => $all,
+        ],
         'accounting' => [
             'label' => 'Accounting', 'group' => 'Money', 'icon' => 'calculator', 'href' => '/app/accounts',
             'description' => 'Chart of accounts, journal, expenses and financial reports.',

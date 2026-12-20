@@ -53,6 +53,8 @@ class DemoReset extends Command
         mt_srand(20261220);
         $this->call('migrate:fresh', ['--force' => true]);
         $this->call('db:seed', ['--force' => true]);
+        // Files uploaded to the old data go with it.
+        \Illuminate\Support\Facades\Storage::disk('local')->deleteDirectory('documents');
 
         // Seed tokens must not expire while the clock is moved back.
         config(['sanctum.expiration' => null]);
@@ -382,6 +384,7 @@ class DemoReset extends Command
         ]);
 
         $this->seedCrm($tz, $products, $customers, $shoppers);
+        $this->seedOffice($tz, $customers);
         if ($karim) {
             $karim->tokens()->where('name', 'demo-seed')->delete();
         }
@@ -534,6 +537,220 @@ class DemoReset extends Command
         }
         $this->try('POST', 'campaigns', ['name' => 'Welcome back offer', 'channel' => 'sms', 'coupon_id' => $coupons['WELCOME10']['id'] ?? null,
             'message' => 'We miss you! 10% off your next visit with code WELCOME10.']);
+    }
+
+    /** Projects and tasks, notices, a meetings calendar, holidays, office assets, documents and a shift roster. */
+    private function seedOffice(string $tz, array $trade): void
+    {
+        $now = Carbon::now($tz);
+        $day = fn (int $offset) => $now->copy()->addDays($offset)->toDateString();
+        $team = collect($this->api('GET', 'team')['data'])->keyBy('first_name');
+        $uid = fn (string $first) => $team[$first]['id'] ?? null;
+        $owner = $this->api('GET', 'auth/me')['data']['id'] ?? null;
+        $karim = $uid('Karim');
+        $rubina = $uid('Rubina');
+
+        // Projects with a team and a board of tasks in every stage.
+        $fitOut = $this->try('POST', 'projects', [
+            'name' => 'Mirpur branch fit-out', 'code' => 'MIR', 'status' => 'active', 'color' => '#2563eb', 'budget' => 850000,
+            'start_date' => $day(-30), 'due_date' => $day(25), 'member_ids' => array_values(array_filter([$karim, $rubina])),
+            'description' => "Shelving, cold room and POS counters for the new Mirpur shop.\nOpening target: end of next month.",
+        ])['data']['id'] ?? null;
+        $count = $this->try('POST', 'projects', [
+            'name' => 'Year-end stock count', 'code' => 'YESC', 'status' => 'active', 'color' => '#0d9488',
+            'start_date' => $day(-5), 'due_date' => $now->copy()->endOfMonth()->toDateString(), 'member_ids' => array_values(array_filter([$rubina])),
+            'description' => 'Count every shelf in all three branches and post the differences before the books close.',
+        ])['data']['id'] ?? null;
+        $web = $this->try('POST', 'projects', [
+            'name' => 'Online orders for trade customers', 'status' => 'planning', 'color' => '#9333ea', 'budget' => 120000,
+            'customer_id' => $trade[1] ?? null, 'due_date' => $day(75),
+            'description' => 'Let café and hotel accounts order from a phone and pay on their usual terms.',
+        ])['data']['id'] ?? null;
+
+        // [project, title, status, priority, assignee, due in days, estimate h, checklist]
+        $tasks = [];
+        foreach ([
+            [$fitOut, 'Sign the shop lease', 'done', 'high', $owner, -20, 2, ['Read the draft', 'Agree rent-free month', 'Sign and pay deposit']],
+            [$fitOut, 'Order shelving from supplier', 'done', 'normal', $owner, -12, 3, []],
+            [$fitOut, 'Install cold room', 'doing', 'urgent', $owner, 6, 16, ['Electric line to 3-phase', 'Unit delivered', 'Test at 4°C for a day']],
+            [$fitOut, 'Set up two POS counters', 'todo', 'high', $karim, 14, 6, ['Printers and cash drawers', 'Install BOS on both', 'Test a sale']],
+            [$fitOut, 'Hire two cashiers', 'review', 'normal', $owner, 9, 8, ['Post the job', 'Interview shortlist', 'Offer letters']],
+            [$fitOut, 'Trade licence for Mirpur', 'todo', 'urgent', $owner, -3, 3, []],
+            [$fitOut, 'Opening day offer', 'todo', 'low', $karim, 22, 2, []],
+            [$count, 'Print count sheets', 'done', 'normal', $rubina, -2, 1, []],
+            [$count, 'Count Gulshan shelves', 'doing', 'high', $rubina, 2, 10, ['Groceries', 'Beverages', 'Snacks', 'Personal care', 'Household']],
+            [$count, 'Count Chattogram stock', 'todo', 'high', $owner, 5, 8, []],
+            [$count, 'Post stock differences', 'todo', 'normal', $rubina, 10, 3, []],
+            [$web, 'List what trade customers order most', 'todo', 'normal', $owner, 20, 4, []],
+            [null, 'Renew fire safety certificate', 'todo', 'high', $owner, -1, 1, []],
+            [null, 'Send December VAT return', 'review', 'urgent', $rubina, 4, 3, ['Collect sales summary', 'Collect purchase bills', 'Submit online']],
+        ] as [$project, $title, $status, $priority, $assignee, $due, $estimate, $checklist]) {
+            $task = $this->try('POST', 'tasks', array_filter([
+                'project_id' => $project, 'title' => $title, 'priority' => $priority, 'assignee_id' => $assignee,
+                'due_date' => $day($due), 'estimate_hours' => $estimate, 'checklist' => $checklist,
+            ], fn ($v) => $v !== null && $v !== []));
+            if (!$task) {
+                continue;
+            }
+            $id = $task['data']['id'];
+            $tasks[$title] = $id;
+            if ($status !== 'todo') {
+                $this->try('POST', "tasks/{$id}/move", ['status' => $status]);
+            }
+            // Tick off the first steps of tasks that are under way.
+            $items = $checklist ? ($this->try('GET', "tasks/{$id}")['data']['checklist'] ?? []) : [];
+            $done = $status === 'done' ? count($items) : ($status === 'todo' ? 0 : intdiv(count($items) + 1, 2));
+            foreach (array_slice($items, 0, $done) as $item) {
+                $this->try('PUT', "tasks/{$id}/checklist/{$item['id']}", ['done' => true]);
+            }
+        }
+        foreach ([
+            ['Install cold room', 'The electrician comes Sunday morning for the 3-phase line.'],
+            ['Install cold room', 'Unit is in the Chattogram depot, delivery booked for Tuesday.'],
+            ['Hire two cashiers', 'Shortlisted four. Interviews on Thursday at Gulshan.'],
+            ['Trade licence for Mirpur', 'City office wants the lease copy and a photo of the sign board.'],
+            ['Count Gulshan shelves', 'Groceries done, 3 bags of rice short. Checking the back store.'],
+            ['Send December VAT return', 'Draft ready, please check the purchase bills before I submit.'],
+        ] as [$title, $body]) {
+            if (isset($tasks[$title])) {
+                $this->try('POST', "tasks/{$tasks[$title]}/comments", ['body' => $body]);
+            }
+        }
+        foreach ([
+            ['Sign the shop lease', -21, 90, 'Meeting with the landlord'], ['Order shelving from supplier', -13, 150, 'Compared three quotes'],
+            ['Install cold room', -4, 120, 'Site visit with the installer'], ['Install cold room', -1, 75, null],
+            ['Hire two cashiers', -2, 180, 'Read applications'], ['Count Chattogram stock', 0, 45, 'Planned the count with the branch'],
+            ['List what trade customers order most', -3, 60, null], ['Renew fire safety certificate', -6, 30, 'Called the fire service office'],
+        ] as [$title, $offset, $minutes, $note]) {
+            if (isset($tasks[$title])) {
+                $this->try('POST', "tasks/{$tasks[$title]}/time", array_filter(['date' => $day($offset), 'minutes' => $minutes, 'note' => $note]));
+            }
+        }
+
+        // Public holidays.
+        $year = $now->year;
+        foreach ([
+            ["{$year}-12-16", 'Victory Day'], ["{$year}-12-25", 'Christmas Day'],
+            [($year + 1) . '-02-21', 'International Mother Language Day'], [($year + 1) . '-03-26', 'Independence Day'], [($year + 1) . '-05-01', 'May Day'],
+        ] as [$date, $name]) {
+            $this->try('POST', 'holidays', ['date' => $date, 'name' => $name]);
+        }
+
+        // Notice board.
+        $depts = collect($this->api('GET', 'departments?all=1')['data'])->keyBy('name');
+        $branches = collect($this->api('GET', 'branches?all=1')['data'])->keyBy('code');
+        foreach ([
+            ['Office hours over the new year', "We close at 4pm on 31 December and open as usual on 1 January.\nThe Chattogram branch stays open until 6pm both days.", 'all', null, null, true],
+            ['Year-end stock count on the 29th', "All three shops count stock on the 29th after closing. Sheets are at each counter.\nPlease stay one hour after your shift; it is paid as overtime.", 'all', null, null, false],
+            ['New cashier targets', 'From next month the daily basket target is 450 taka. Commission stays at 1.5%.', 'department', $depts['Sales']['id'] ?? null, null, false],
+            ['Chattogram: water supply off on Sunday', 'The building cuts the water from 10am to 2pm. Fill the store tank on Saturday night.', 'branch', null, $branches['CTG']['id'] ?? null, false],
+        ] as [$title, $body, $audience, $dept, $branch, $pinned]) {
+            $this->try('POST', 'notices', array_filter(['title' => $title, 'body' => $body, 'audience' => $audience, 'department_id' => $dept, 'branch_id' => $branch, 'pinned' => $pinned], fn ($v) => $v !== null));
+        }
+
+        // Meetings and company events.
+        // Timed events are stored in UTC; all-day ones keep their calendar date.
+        $at = fn (int $offset, string $time) => $now->copy()->addDays($offset)->setTimeFromTimeString($time)->utc()->format('Y-m-d H:i');
+        $on = fn (int $offset, string $time) => $now->copy()->addDays($offset)->format('Y-m-d') . ' ' . $time;
+        foreach ([
+            ['Weekly sales review', 'meeting', $at(1, '10:00'), $at(1, '11:00'), 'Gulshan board room', [$karim, $rubina], false],
+            ['Mirpur fit-out check-in', 'meeting', $at(3, '15:00'), $at(3, '15:45'), 'Mirpur site', [$karim], false],
+            ['Year-end books with the auditor', 'meeting', $at(8, '11:00'), $at(8, '13:00'), 'Video call', [$rubina], false],
+            ['Staff year-end dinner', 'event', $on(9, '00:00'), $on(9, '23:59'), 'Kacchi Bhai, Gulshan', [], true],
+            ['Supplier payment day', 'reminder', $on(5, '00:00'), $on(5, '23:59'), null, [], true],
+            ['Monthly sales review', 'meeting', $at(-6, '10:00'), $at(-6, '11:30'), 'Gulshan board room', [$karim, $rubina], false],
+        ] as [$title, $kind, $from, $to, $where, $people, $allDay]) {
+            $this->try('POST', 'events', array_filter(['title' => $title, 'kind' => $kind, 'starts_at' => $from, 'ends_at' => $to, 'all_day' => $allDay,
+                'location' => $where, 'attendee_ids' => array_values(array_filter($people))], fn ($v) => $v !== null && $v !== []));
+        }
+
+        // Someone on approved leave this week, so the calendar shows it.
+        $employees = collect($this->api('GET', 'employees?per_page=100')['data'])->keyBy('employee_code');
+        if (isset($employees['E-004'])) {
+            $start = $now->copy()->addDays(3);
+            while ($start->isFriday() || $start->isSaturday()) {
+                $start->addDay();
+            }
+            $leave = $this->try('POST', 'leave-requests', ['employee_id' => $employees['E-004']['id'], 'type' => 'sick',
+                'start_date' => $start->toDateString(), 'end_date' => $start->toDateString(), 'reason' => 'Dentist appointment']);
+            if ($leave) {
+                $this->try('POST', "leave-requests/{$leave['data']['id']}/approve");
+            }
+        }
+
+        // Office assets: one month of depreciation already posted, a laptop with staff, one in repair.
+        $assets = [];
+        foreach ([
+            ['Dell Latitude 5440 laptop', 'Laptop', 'DL5440-8821', -8, 98000, 8000, 36, 'Gulshan office'],
+            ['HP LaserJet printer', 'Printer', 'HPLJ-M211', -10, 28500, 2500, 48, 'Gulshan office'],
+            ['Walk-in cold room (2 ton)', 'Equipment', null, -14, 420000, 40000, 120, 'Gulshan back store'],
+            ['Toyota HiAce delivery van', 'Vehicle', 'DHAKA-METRO-CHA-11-4521', -20, 3200000, 800000, 96, 'Gulshan parking'],
+            ['POS terminal with cash drawer', 'POS hardware', 'POS-GUL-02', -6, 45000, 5000, 60, 'Gulshan counter 2'],
+            ['Office chairs (set of 6)', 'Furniture', null, -9, 36000, 0, 60, 'Gulshan office'],
+        ] as [$name, $category, $serial, $monthsAgo, $cost, $salvage, $life, $where]) {
+            $asset = $this->try('POST', 'assets', array_filter([
+                'name' => $name, 'category' => $category, 'serial_number' => $serial, 'location' => $where,
+                'purchase_date' => $now->copy()->addMonths($monthsAgo)->startOfMonth()->addDays(4)->toDateString(),
+                'cost' => $cost, 'salvage_value' => $salvage, 'useful_life_months' => $life, 'paid_from' => 'opening',
+            ], fn ($v) => $v !== null));
+            if ($asset) {
+                $assets[$category] = $asset['data']['id'];
+            }
+        }
+        $this->try('POST', 'assets/depreciation', ['period' => $now->copy()->subMonthNoOverflow()->format('Y-m')]);
+        if (isset($assets['Laptop'], $employees['E-005'])) {
+            $this->try('POST', "assets/{$assets['Laptop']}/assign", ['employee_id' => $employees['E-005']['id'], 'date' => $day(-40), 'condition' => 'New, in box']);
+        }
+        if (isset($assets['Printer'])) {
+            $this->try('POST', "assets/{$assets['Printer']}/maintenance", ['date' => $day(-15), 'description' => 'New drum unit', 'vendor' => 'Computer Village, IDB', 'cost' => 2200, 'paid_from' => 'cash', 'back_in_store' => false]);
+            if (isset($employees['E-004'])) {
+                $this->try('POST', "assets/{$assets['Printer']}/assign", ['employee_id' => $employees['E-004']['id'], 'date' => $day(-30)]);
+                $this->try('POST', "assets/{$assets['Printer']}/return", ['date' => $day(-1), 'condition' => 'Paper jams often', 'status' => 'repair']);
+            }
+        }
+
+        // Document folders with a few files.
+        $policies = $this->try('POST', 'document-folders', ['name' => 'Company policies'])['data']['id'] ?? null;
+        $hrFolder = $this->try('POST', 'document-folders', ['name' => 'HR and salaries', 'roles' => ['business_admin', 'hr_manager', 'accountant']])['data']['id'] ?? null;
+        $this->try('POST', 'document-folders', ['name' => 'Supplier contracts']);
+        $business = \App\Models\Business::find($this->headers['X-Business-ID']);
+        if ($business && $owner) {
+            foreach ([
+                [$policies, 'Staff handbook.txt', "Rahim Traders staff handbook\n\n1. Shop hours are 9am to 10pm, Friday 3pm to 10pm.\n2. Cash drawers are counted at every shift change.\n3. Leave is asked for in BOS at least two days ahead.\n"],
+                [$policies, 'Cash handling rules.txt', "Cash handling\n\nCount the drawer at the start and end of each shift.\nAny difference over 200 taka is written up and signed by the supervisor.\n"],
+                [$hrFolder, 'Salary bands 2027.txt', "Salary bands\n\nCashier: 16,000 to 22,000\nStorekeeper: 18,000 to 25,000\nAccountant: 28,000 to 40,000\nSupervisor: 35,000 to 50,000\n"],
+            ] as [$folder, $name, $text]) {
+                if (!$folder) {
+                    continue;
+                }
+                $path = "documents/{$business->id}/" . \Illuminate\Support\Str::uuid() . '.txt';
+                \Illuminate\Support\Facades\Storage::disk('local')->put($path, $text);
+                \App\Models\Document::withoutGlobalScopes()->create(['tenant_id' => $business->tenant_id, 'business_id' => $business->id, 'folder_id' => $folder,
+                    'name' => $name, 'path' => $path, 'mime' => 'text/plain', 'size' => strlen($text), 'uploaded_by' => $owner]);
+            }
+        }
+
+        // Shift times and a roster for this week and next.
+        $morning = $this->try('POST', 'shifts', ['name' => 'Morning', 'start_time' => '09:00', 'end_time' => '16:00', 'break_minutes' => 30, 'color' => '#2563eb'])['data']['id'] ?? null;
+        $evening = $this->try('POST', 'shifts', ['name' => 'Evening', 'start_time' => '15:00', 'end_time' => '22:00', 'break_minutes' => 30, 'color' => '#9333ea'])['data']['id'] ?? null;
+        $office = $this->try('POST', 'shifts', ['name' => 'Office', 'start_time' => '09:30', 'end_time' => '18:00', 'break_minutes' => 60, 'color' => '#0d9488'])['data']['id'] ?? null;
+        if ($morning && $evening && $office) {
+            $plan = ['E-001' => [$morning, $evening], 'E-002' => [$evening, $morning], 'E-003' => [$morning, $morning], 'E-004' => [$office, $office], 'E-005' => [$office, $evening]];
+            $cells = [];
+            $monday = $now->copy()->startOfWeek(Carbon::MONDAY);
+            for ($i = 0; $i < 14; $i++) {
+                $date = $monday->copy()->addDays($i);
+                if ($date->isFriday()) {
+                    continue; // the shops' weekly day off
+                }
+                foreach ($plan as $code => [$weekOne, $weekTwo]) {
+                    if (isset($employees[$code])) {
+                        $cells[] = ['employee_id' => $employees[$code]['id'], 'date' => $date->toDateString(), 'shift_id' => $i < 7 ? $weekOne : $weekTwo];
+                    }
+                }
+            }
+            $this->try('PUT', 'roster', ['cells' => $cells]);
+        }
     }
 
     /** A couple of walk-in sales at the current time, so "today" fills up during the day. */

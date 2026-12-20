@@ -7,6 +7,7 @@ import {
   Calculator, Receipt, BookOpen, NotebookPen, BarChart3, LayoutGrid, Inbox, ToggleRight,
   Truck, FileSpreadsheet, Factory, PieChart, Handshake, Kanban, UserPlus, ListChecks, FileSignature,
   Megaphone, Ticket, UsersRound, Send, Gift, HandCoins, Wallet,
+  Sun, FolderKanban, CheckSquare, Timer, Newspaper, CalendarDays, FolderOpen, Monitor, Clock,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useAuthStore } from '@/stores/authStore'
@@ -25,7 +26,19 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { label: 'Apps', icon: LayoutGrid, href: '/app/home' },
   { label: 'Dashboard', icon: LayoutDashboard, href: '/app/dashboard' },
+  { label: 'My work', icon: Sun, href: '/app/my-work' },
   { label: 'Approvals', icon: Inbox, href: '/app/approvals' },
+  {
+    label: 'Office', icon: Building2, children: [
+      { label: 'Projects', icon: FolderKanban, href: '/app/projects', module: 'projects' },
+      { label: 'Tasks', icon: CheckSquare, href: '/app/tasks', module: 'tasks' },
+      { label: 'Timesheet', icon: Timer, href: '/app/timesheet', module: 'tasks' },
+      { label: 'Notice board', icon: Newspaper, href: '/app/notices', module: 'notices' },
+      { label: 'Calendar', icon: CalendarDays, href: '/app/calendar', module: 'calendar' },
+      { label: 'Documents', icon: FolderOpen, href: '/app/documents', module: 'documents' },
+      { label: 'Assets', icon: Monitor, href: '/app/assets', module: 'assets' },
+    ],
+  },
   {
     label: 'Sales', icon: ShoppingCart, children: [
       { label: 'POS', icon: CreditCard, href: '/app/pos', module: 'pos' },
@@ -80,6 +93,7 @@ export const navItems: NavItem[] = [
       { label: 'Designations', icon: BadgeCheck, href: '/app/designations', module: 'employees' },
       { label: 'Attendance', icon: CalendarCheck, href: '/app/attendance', module: 'attendance' },
       { label: 'Leave', icon: CalendarOff, href: '/app/leave', module: 'leave' },
+      { label: 'Shifts and roster', icon: Clock, href: '/app/shifts', module: 'shifts' },
       { label: 'Payroll', icon: Banknote, href: '/app/payroll', module: 'payroll' },
       { label: 'Commission', icon: HandCoins, href: '/app/commission', module: 'commission' },
     ],

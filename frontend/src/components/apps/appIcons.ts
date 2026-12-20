@@ -1,6 +1,6 @@
 import {
   ShoppingCart, Package, Warehouse, Users, Banknote, Calculator, Truck, Handshake, Megaphone,
-  FolderKanban, Building, LifeBuoy, UtensilsCrossed, CalendarClock, Factory, Pill, Repeat, Boxes,
+  FolderKanban, Building, LifeBuoy, UtensilsCrossed, CalendarClock, Factory, Pill, Repeat, Boxes, Monitor,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -23,6 +23,7 @@ const icons: Record<string, LucideIcon> = {
   factory: Factory,
   pill: Pill,
   repeat: Repeat,
+  monitor: Monitor,
 }
 
 export const appIcon = (name: string): LucideIcon => icons[name] ?? Boxes

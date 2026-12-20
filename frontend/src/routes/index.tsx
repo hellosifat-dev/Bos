@@ -72,6 +72,19 @@ const SupplierStatementPage   = lazyNamed(purchasing, 'SupplierStatementPage')
 const PurchaseReportsPage     = lazyNamed(purchasing, 'PurchaseReportsPage')
 const crm = () => import('@/pages/crm')
 const DealsBoardPage = lazyNamed(crm, 'DealsBoardPage')
+const ProjectsPage      = lazyNamed(() => import('@/pages/office/ProjectsPage'), 'ProjectsPage')
+const ProjectDetailPage = lazyNamed(() => import('@/pages/office/ProjectsPage'), 'ProjectDetailPage')
+const TasksPage         = lazyNamed(() => import('@/pages/office/TasksPage'), 'TasksPage')
+const TaskDetailPage    = lazyNamed(() => import('@/pages/office/TasksPage'), 'TaskDetailPage')
+const TimesheetPage     = lazyNamed(() => import('@/pages/office/TasksPage'), 'TimesheetPage')
+const NoticesPage       = lazyNamed(() => import('@/pages/office/NoticesPage'), 'NoticesPage')
+const NoticeDetailPage  = lazyNamed(() => import('@/pages/office/NoticesPage'), 'NoticeDetailPage')
+const CalendarPage      = lazyNamed(() => import('@/pages/office/CalendarPage'), 'CalendarPage')
+const DocumentsPage     = lazyNamed(() => import('@/pages/office/DocumentsPage'), 'DocumentsPage')
+const AssetsPage        = lazyNamed(() => import('@/pages/office/AssetsPage'), 'AssetsPage')
+const AssetDetailPage   = lazyNamed(() => import('@/pages/office/AssetsPage'), 'AssetDetailPage')
+const ShiftsPage        = lazyNamed(() => import('@/pages/office/ShiftsPage'), 'ShiftsPage')
+const MyWorkPage        = lazyNamed(() => import('@/pages/office/MyWorkPage'), 'MyWorkPage')
 const DealDetailPage = lazyNamed(crm, 'DealDetailPage')
 const LeadsPage      = lazyNamed(crm, 'LeadsPage')
 const ActivitiesPage = lazyNamed(crm, 'ActivitiesPage')
@@ -136,6 +149,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/app/home" replace /> },
       { path: 'home',      element: <Wrap><AppsHomePage /></Wrap> },
       { path: 'approvals', element: <Wrap><ApprovalsPage /></Wrap> },
+      { path: 'my-work',   element: <Wrap><MyWorkPage /></Wrap> },
 
       {
         path: 'dashboard',
@@ -277,6 +291,18 @@ export const router = createBrowserRouter([
       { path: 'marketing/campaigns', element: guard('marketing.view', <CampaignsPage />) },
       { path: 'marketing/loyalty',   element: guard('loyalty.view', <LoyaltyPage />) },
       { path: 'commission',          element: guard('commission.view', <CommissionPage />) },
+      { path: 'shifts',              element: guard('shifts.view', <ShiftsPage />) },
+      { path: 'projects',            element: guard('projects.view', <ProjectsPage />) },
+      { path: 'projects/:id',        element: guard('projects.view', <ProjectDetailPage />) },
+      { path: 'tasks',               element: guard('tasks.view', <TasksPage />) },
+      { path: 'tasks/:id',           element: guard('tasks.view', <TaskDetailPage />) },
+      { path: 'timesheet',           element: guard('tasks.view', <TimesheetPage />) },
+      { path: 'notices',             element: guard('notices.view', <NoticesPage />) },
+      { path: 'notices/:id',         element: guard('notices.view', <NoticeDetailPage />) },
+      { path: 'calendar',            element: guard('calendar.view', <CalendarPage />) },
+      { path: 'documents',           element: guard('documents.view', <DocumentsPage />) },
+      { path: 'assets',              element: guard('assets.view', <AssetsPage />) },
+      { path: 'assets/:id',          element: guard('assets.view', <AssetDetailPage />) },
 
       // Purchasing
       { path: 'purchase-orders',          element: guard('purchasing.view', <PurchaseOrdersPage />) },

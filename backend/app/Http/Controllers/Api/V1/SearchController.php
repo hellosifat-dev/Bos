@@ -78,6 +78,24 @@ class SearchController extends Controller
             }
         }
 
+        if ($can('projects')) {
+            $projects = app(ProjectController::class)->visible($request);
+            foreach ($match($projects, ['projects.name', 'projects.code'])->limit(5)->get() as $p) {
+                $out[] = ['type' => 'Project', 'title' => $p->name, 'subtitle' => str_replace('_', ' ', $p->status), 'link' => "/app/projects/{$p->id}"];
+            }
+        }
+        if ($can('tasks')) {
+            $tasks = app(TaskController::class)->visibleQuery($request);
+            foreach ($match($tasks, ['tasks.title'])->latest('tasks.id')->limit(5)->get() as $t) {
+                $out[] = ['type' => 'Task', 'title' => $t->title, 'subtitle' => $t->project?->name ?? $t->status, 'link' => "/app/tasks/{$t->id}"];
+            }
+        }
+        if ($can('assets')) {
+            foreach ($match(\App\Models\Asset::query(), ['name', 'tag', 'serial_number'])->limit(5)->get() as $a) {
+                $out[] = ['type' => 'Asset', 'title' => $a->name, 'subtitle' => $a->tag, 'link' => "/app/assets/{$a->id}"];
+            }
+        }
+
         return response()->json(['success' => true, 'data' => $out]);
     }
 }
