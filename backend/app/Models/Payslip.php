@@ -9,12 +9,12 @@ class Payslip extends Model
 {
     protected $fillable = [
         'payroll_run_id', 'employee_id', 'working_days', 'present_days', 'absent_days', 'unpaid_leave_days',
-        'basic', 'allowances', 'bonus', 'deductions', 'absence_deduction', 'gross', 'net', 'note',
+        'basic', 'allowances', 'bonus', 'commission', 'deductions', 'absence_deduction', 'gross', 'net', 'note',
     ];
 
     protected function casts(): array
     {
-        $money = ['basic', 'allowances', 'bonus', 'deductions', 'absence_deduction', 'gross', 'net'];
+        $money = ['basic', 'allowances', 'bonus', 'commission', 'deductions', 'absence_deduction', 'gross', 'net'];
         return array_fill_keys($money, 'decimal:2') + array_fill_keys(['working_days', 'present_days', 'absent_days', 'unpaid_leave_days'], 'decimal:1');
     }
 

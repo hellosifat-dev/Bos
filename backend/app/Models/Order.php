@@ -15,6 +15,7 @@ class Order extends Model
         'tenant_id', 'business_id', 'sequence', 'number', 'customer_id', 'branch_id', 'warehouse_id', 'channel',
         'status', 'payment_status', 'subtotal', 'discount_total', 'tax_total', 'total', 'paid_total',
         'refunded_total', 'returned_total', 'notes', 'created_by', 'completed_at',
+        'due_date', 'coupon_id', 'coupon_discount', 'loyalty_points_used', 'loyalty_discount', 'loyalty_points_earned',
     ];
 
     protected $appends = ['balance_due'];
@@ -24,7 +25,8 @@ class Order extends Model
         return [
             'subtotal' => 'decimal:2', 'discount_total' => 'decimal:2', 'tax_total' => 'decimal:2',
             'total' => 'decimal:2', 'paid_total' => 'decimal:2', 'refunded_total' => 'decimal:2', 'returned_total' => 'decimal:2',
-            'completed_at' => 'datetime',
+            'completed_at' => 'datetime', 'due_date' => 'date:Y-m-d',
+            'coupon_discount' => 'decimal:2', 'loyalty_points_used' => 'decimal:2', 'loyalty_discount' => 'decimal:2', 'loyalty_points_earned' => 'decimal:2',
         ];
     }
 
@@ -53,4 +55,5 @@ class Order extends Model
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function items(): HasMany { return $this->hasMany(OrderItem::class); }
     public function payments(): HasMany { return $this->hasMany(Payment::class); }
+    public function coupon(): BelongsTo { return $this->belongsTo(Coupon::class); }
 }

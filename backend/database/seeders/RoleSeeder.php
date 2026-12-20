@@ -69,6 +69,7 @@ class RoleSeeder extends Seeder
                     'customers.view', 'customers.create', 'customers.edit',
                     'payments.view', 'payments.create',
                     'reports.view', 'reports.export',
+                    'crm.*', 'quotations.*', 'commission.view', 'marketing.view', 'loyalty.view',
                 ],
             ],
             [
@@ -171,7 +172,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Runs marketing: campaigns, segments, coupons, loyalty and the website.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['marketing.*', 'loyalty.*', 'website.*', 'cms.*', 'customers.view', 'customers.export', 'crm.view', 'products.view', 'analytics.view', 'reports.view', 'reports.export'],
+                'permissions' => ['marketing.*', 'loyalty.*', 'website.*', 'cms.*', 'customers.view', 'customers.export', 'crm.view', 'crm.create', 'crm.edit', 'products.view', 'pos.view', 'analytics.view', 'reports.view', 'reports.export'],
             ],
             [
                 'name'        => 'CRM / Sales Executive',
@@ -179,7 +180,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Works leads and deals, quotes customers and books orders.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['crm.*', 'customers.*', 'orders.view', 'orders.create', 'orders.edit', 'orders.print', 'sales.view', 'sales.create', 'products.view', 'pos.view', 'payments.view', 'reports.view'],
+                'permissions' => ['crm.*', 'quotations.*', 'customers.*', 'orders.view', 'orders.create', 'orders.edit', 'orders.print', 'sales.view', 'sales.create', 'products.view', 'pos.view', 'payments.view', 'payments.create', 'loyalty.view', 'commission.view', 'reports.view'],
             ],
             [
                 'name'        => 'Project Manager',

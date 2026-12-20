@@ -158,6 +158,13 @@ class HrService
             'bonus'             => 0,
             'note'              => $share < 1 ? "Prorated: {$eligible} of {$run->working_days} working days" : null,
         ]);
+
+        // Sales commission not yet paid, up to the end of this period.
+        $commission = \App\Models\CommissionEntry::where('employee_id', $employee->id)->whereNull('payroll_run_id')
+            ->where('created_at', '<=', $run->period_end->copy()->endOfDay());
+        $slip->commission = round(max((float) (clone $commission)->sum('amount'), 0), 2);
+        $commission->update(['payroll_run_id' => $run->id]);
+
         $this->calculate($slip, $run);
         $run->payslips()->save($slip);
 
@@ -179,7 +186,7 @@ class HrService
         $missed  = min((float) $slip->absent_days + (float) $slip->unpaid_leave_days, $days);
 
         $slip->absence_deduction = round($dayRate * $missed, 2);
-        $slip->gross = round((float) $slip->basic + (float) $slip->allowances + (float) $slip->bonus, 2);
+        $slip->gross = round((float) $slip->basic + (float) $slip->allowances + (float) $slip->bonus + (float) $slip->commission, 2);
         $slip->net   = round(max((float) $slip->gross - (float) $slip->deductions - (float) $slip->absence_deduction, 0), 2);
     }
 

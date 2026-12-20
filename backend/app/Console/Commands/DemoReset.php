@@ -92,6 +92,8 @@ class DemoReset extends Command
         $this->headers['X-Business-ID'] = (string) $business;
 
         $this->api('PUT', "businesses/{$business}", ['settings' => ['weekend_days' => [5]]]); // Friday off
+        // 1 point per 100 spent, worth 1 taka each: 1% back.
+        $this->api('PUT', 'loyalty/settings', ['enabled' => true, 'spend_per_point' => 100, 'point_value' => 1, 'min_redeem' => 20]);
 
         // Branches and a warehouse for each.
         $hq = $this->api('GET', 'branches')['data'][0]['id'];
@@ -169,15 +171,27 @@ class DemoReset extends Command
         $transport = $this->api('POST', 'suppliers', ['name' => 'Quick Haul Transport', 'phone' => '+880 1611-200304', 'payment_terms_days' => 7])['data']['id'];
 
         // Customers.
-        $customers = [];
+        // Shoppers (pay at the till, collect points) and trade accounts (buy on credit with terms).
+        $customers = $shoppers = [];
         foreach ([
-            ['Nusrat Jahan', '+880 1711-100201'], ['Tanvir Hasan', '+880 1811-100202'],
-            ['Farhana Akter', '+880 1911-100203'], ['Mahmudul Karim', '+880 1611-100204'],
-            ['Shirin Sultana', '+880 1511-100205'], ['Arif Chowdhury', '+880 1711-100206'],
-            ['Green Leaf Café', '+880 1811-100207'], ['Dhaka Office Supplies', '+880 1911-100208'],
-        ] as [$name, $phone]) {
-            $customers[] = $this->api('POST', 'customers', ['name' => $name, 'phone' => $phone])['data']['id'];
+            ['Nusrat Jahan', '+880 1711-100201', ['customer_group' => 'VIP', 'birthday' => '1991-' . $this->realNow->copy()->setTimezone($tz)->addDays(9)->format('m-d')]],
+            ['Tanvir Hasan', '+880 1811-100202', ['customer_group' => 'Regular']],
+            ['Farhana Akter', '+880 1911-100203', ['customer_group' => 'Regular', 'email' => 'farhana@example.com']],
+            ['Mahmudul Karim', '+880 1611-100204', ['customer_group' => 'Regular']],
+            ['Shirin Sultana', '+880 1511-100205', ['customer_group' => 'VIP']],
+            ['Arif Chowdhury', '+880 1711-100206', ['customer_group' => 'Regular']],
+            ['Green Leaf Café', '+880 1811-100207', ['customer_group' => 'Wholesale', 'credit_limit' => 60000, 'payment_terms_days' => 30]],
+            ['Dhaka Office Supplies', '+880 1911-100208', ['customer_group' => 'Corporate', 'credit_limit' => 40000, 'payment_terms_days' => 15, 'email' => 'accounts@dhakaoffice.test']],
+            ['Bismillah Hotel', '+880 1711-100209', ['customer_group' => 'Wholesale', 'credit_limit' => 25000, 'payment_terms_days' => 7]],
+        ] as [$name, $phone, $extra]) {
+            $id = $this->api('POST', 'customers', ['name' => $name, 'phone' => $phone] + $extra)['data']['id'];
+            empty($extra['payment_terms_days']) ? $shoppers[] = $id : $customers[] = $id;
         }
+
+        // Discount codes customers bring to the till.
+        $this->api('POST', 'coupons', ['code' => 'WELCOME10', 'description' => 'First visit: 10% off', 'type' => 'percent', 'value' => 10, 'min_order' => 500, 'max_discount' => 300]);
+        $this->api('POST', 'coupons', ['code' => 'EID500', 'description' => 'Eid offer', 'type' => 'fixed', 'value' => 500, 'min_order' => 5000, 'max_uses' => 50,
+            'ends_at' => Carbon::now($tz)->addDays($this->days + 20)->toDateString()]);
 
         // People.
         $depts = [];
@@ -208,6 +222,16 @@ class DemoReset extends Command
 
         $accounts = collect($this->api('GET', 'accounts?all=1')['data'])->keyBy('code');
 
+        // Karim rings up sales under his own login and earns 1.5% commission on them.
+        $karim = User::where('email', 'karim@rahimtraders.test')->first();
+        $cashierHeaders = null;
+        if ($karim) {
+            \App\Models\Employee::withoutGlobalScopes()->where('business_id', $business)->where('employee_code', 'E-001')->update(['user_id' => $karim->id]);
+            $karimEmployee = \App\Models\Employee::withoutGlobalScopes()->where('business_id', $business)->where('employee_code', 'E-001')->value('id');
+            $this->try('POST', 'commission-rules', ['employee_id' => $karimEmployee, 'rate' => 1.5, 'min_sale' => 0, 'active' => true]);
+            $cashierHeaders = ['Authorization' => 'Bearer ' . $karim->createToken('demo-seed')->plainTextToken] + $this->headers;
+        }
+
         // Six weeks of trading.
         $methods = ['cash', 'cash', 'cash', 'card', 'mobile'];
         for ($d = $this->days; $d >= 0; $d--) {
@@ -230,12 +254,34 @@ class DemoReset extends Command
                 if (!$items) {
                     continue;
                 }
-                $order = $this->try('POST', 'pos/checkout', [
-                    'items' => $items,
-                    'payments' => [['amount' => $this->total($items, $products), 'method' => $methods[array_rand($methods)]]],
-                ]);
+                // Some shoppers give their phone number for points; now and then one brings a code.
+                $sale = ['items' => $items];
+                if (mt_rand(1, 3) === 1) {
+                    $sale['customer_id'] = $shoppers[array_rand($shoppers)];
+                    if (mt_rand(1, 8) === 1) {
+                        $sale['loyalty_points'] = 20;
+                    }
+                }
+                if (mt_rand(1, 14) === 1 && $this->total($items, $products) >= 500) {
+                    $sale['coupon_code'] = 'WELCOME10';
+                }
+                $method = $methods[array_rand($methods)];
+                $rewarded = isset($sale['loyalty_points']) || isset($sale['coupon_code']);
+                // With a coupon or points the server works out the total, so pay it right after.
+                $sale['payments'] = $rewarded ? [] : [['amount' => $this->total($items, $products), 'method' => $method]];
+                $seller = $cashierHeaders && mt_rand(0, 1) ? $cashierHeaders : null;
+                $order = $this->as($seller, fn () => $this->try('POST', 'pos/checkout', $sale));
+                if (!$order && $rewarded) {
+                    unset($sale['loyalty_points'], $sale['coupon_code']);
+                    $rewarded = false;
+                    $sale['payments'] = [['amount' => $this->total($items, $products), 'method' => $method]];
+                    $order = $this->as($seller, fn () => $this->try('POST', 'pos/checkout', $sale));
+                }
                 if ($order) {
                     $this->consume($items, $products);
+                    if ($rewarded && (float) $order['data']['total'] > 0) {
+                        $this->try('POST', "orders/{$order['data']['id']}/payments", ['amount' => $order['data']['total'], 'method' => $method]);
+                    }
                 }
             }
 
@@ -335,6 +381,11 @@ class DemoReset extends Command
             'items' => [['product_id' => $products[8]['id'], 'quantity' => 40, 'unit_cost' => 188]],
         ]);
 
+        $this->seedCrm($tz, $products, $customers, $shoppers);
+        if ($karim) {
+            $karim->tokens()->where('name', 'demo-seed')->delete();
+        }
+
         // Today's attendance and one pending leave request.
         $employees = $this->api('GET', 'employees?per_page=100')['data'];
         $this->try('POST', 'attendance', [
@@ -362,6 +413,127 @@ class DemoReset extends Command
                 $notify->user($owner, $biz, 'Leave request: ' . $employees[1]['name'], 'Annual leave next Monday and Tuesday. Decide it in Approvals.', '/app/approvals', 'approval');
             }
         }
+    }
+
+    /** Run API calls with other headers (another user's login), then go back. */
+    private function as(?array $headers, callable $fn): mixed
+    {
+        if (!$headers) {
+            return $fn();
+        }
+        $saved = $this->headers;
+        $this->headers = $headers;
+        try {
+            return $fn();
+        } finally {
+            $this->headers = $saved;
+        }
+    }
+
+    /** Leads, a pipeline of deals, follow-ups, quotations, customer lists and campaigns. */
+    private function seedCrm(string $tz, array $products, array $trade, array $shoppers): void
+    {
+        $now = Carbon::now($tz);
+        $item = fn (int $k, float $q, ?float $price = null) => array_filter(['product_id' => $products[$k]['id'], 'quantity' => $q, 'unit_price' => $price], fn ($v) => $v !== null);
+        $this->api('GET', 'deals/board'); // creates the default stages
+        $stages = collect($this->api('GET', 'pipeline-stages?all=1')['data'])->keyBy('name');
+        $stage = fn (string $name) => $stages[$name]['id'] ?? null;
+
+        // Leads still being worked on.
+        $leads = [];
+        foreach ([
+            ['Sea Breeze Restaurant', 'Kamal Hossain', '+880 1712-300401', 'referral', 'qualified', 45000, 'Wants weekly supply of rice, oil and drinks.'],
+            ['Uttara Day Care', 'Rokeya Begum', '+880 1812-300402', 'facebook', 'contacted', 18000, 'Asked for a price list for snacks and juice.'],
+            ['Bright Future School', 'Imran Ali', '+880 1912-300403', 'website', 'new', 60000, 'Canteen for 400 students.'],
+            ['Hotel Paradise', 'Selim Reza', '+880 1612-300404', 'phone', 'new', 35000, null],
+            ['Mim Beauty Parlour', 'Mim Akter', '+880 1512-300405', 'walk_in', 'lost', 8000, 'Found a cheaper supplier nearby.'],
+            ['Rangpur Traders', 'Abdul Malek', '+880 1712-300406', 'event', 'contacted', 120000, 'Met at the Dhaka trade fair.'],
+        ] as [$company, $name, $phone, $source, $status, $value, $notes]) {
+            $leads[$company] = $this->try('POST', 'leads', array_filter(['name' => $name, 'company' => $company, 'phone' => $phone, 'source' => $source,
+                'status' => $status, 'estimated_value' => $value, 'notes' => $notes]))['data']['id'] ?? null;
+        }
+        // One became a customer with a deal; follow-ups on the others.
+        $converted = $leads['Sea Breeze Restaurant'] ? $this->try('POST', "leads/{$leads['Sea Breeze Restaurant']}/convert", [
+            'create_deal' => true, 'deal' => ['title' => 'Sea Breeze weekly supply', 'value' => 45000, 'stage_id' => $stage('Negotiation'), 'expected_close' => $now->copy()->addDays(5)->toDateString()],
+        ]) : null;
+        if ($leads['Uttara Day Care']) {
+            $this->try('POST', 'activities', ['subject_type' => 'lead', 'subject_id' => $leads['Uttara Day Care'], 'type' => 'call', 'title' => 'Call Rokeya about the price list', 'due_at' => $now->copy()->setTime(15, 30)->utc()->toDateTimeString()]);
+        }
+        if ($leads['Bright Future School']) {
+            $this->try('POST', 'activities', ['subject_type' => 'lead', 'subject_id' => $leads['Bright Future School'], 'type' => 'meeting', 'title' => 'Visit the school canteen', 'due_at' => $now->copy()->addDays(2)->setTime(11, 0)->utc()->toDateTimeString()]);
+        }
+        if ($leads['Rangpur Traders']) {
+            $this->try('POST', 'activities', ['subject_type' => 'lead', 'subject_id' => $leads['Rangpur Traders'], 'type' => 'email', 'title' => 'Send wholesale rates to Abdul Malek', 'due_at' => $now->copy()->subDay()->setTime(12, 0)->utc()->toDateTimeString()]);
+        }
+
+        // Deals with trade customers across the pipeline.
+        [$cafe, $office, $hotel] = $trade + [null, null, null];
+        $deals = [];
+        foreach ([
+            ['Café monthly grocery contract', $cafe, 85000, 'Proposal sent', 12],
+            ['Office pantry restock (Q1)', $office, 32000, 'Contacted', 20],
+            ['Hotel kitchen oil and rice', $hotel, 54000, 'New', 30],
+            ['Corporate Eid gift boxes', $office, 150000, 'Negotiation', 8],
+            ['Café cold drinks for summer', $cafe, 26000, 'Won', -6],
+            ['Hotel cleaning supplies', $hotel, 18000, 'Lost', -10],
+        ] as [$title, $customer, $value, $stageName, $closeIn]) {
+            $deal = $this->try('POST', 'deals', ['title' => $title, 'customer_id' => $customer, 'value' => $value, 'expected_close' => $now->copy()->addDays($closeIn)->toDateString()]);
+            if (!$deal) {
+                continue;
+            }
+            $deals[$title] = $deal['data']['id'];
+            if ($stageName !== 'New') {
+                $this->try('POST', "deals/{$deal['data']['id']}/move", array_filter(['stage_id' => $stage($stageName), 'lost_reason' => $stageName === 'Lost' ? 'Price too high' : null]));
+            }
+        }
+        if (isset($deals['Corporate Eid gift boxes'])) {
+            $this->try('POST', 'activities', ['subject_type' => 'deal', 'subject_id' => $deals['Corporate Eid gift boxes'], 'type' => 'meeting', 'title' => 'Agree final price for 300 gift boxes', 'due_at' => $now->copy()->setTime(17, 0)->utc()->toDateTimeString()]);
+        }
+        if (isset($deals['Office pantry restock (Q1)'])) {
+            $this->try('POST', 'activities', ['subject_type' => 'deal', 'subject_id' => $deals['Office pantry restock (Q1)'], 'type' => 'task', 'title' => 'Prepare a quotation for the pantry list', 'due_at' => $now->copy()->subDays(2)->setTime(10, 0)->utc()->toDateTimeString()]);
+        }
+        if ($trade) {
+            $this->try('POST', 'activities', ['subject_type' => 'customer', 'subject_id' => $trade[0], 'type' => 'call', 'title' => 'Remind Green Leaf Café about the overdue invoice', 'due_at' => $now->copy()->setTime(12, 0)->utc()->toDateTimeString()]);
+            $this->try('POST', 'activities', ['subject_type' => 'customer', 'subject_id' => $trade[0], 'type' => 'note', 'title' => 'Prefers delivery before 10am.']);
+        }
+
+        // Quotations: one drafted, one sent with a deal, one accepted, one already invoiced.
+        if ($cafe && isset($deals['Café monthly grocery contract'])) {
+            $q = $this->try('POST', 'quotations', ['customer_id' => $cafe, 'deal_id' => $deals['Café monthly grocery contract'], 'valid_until' => $now->copy()->addDays(10)->toDateString(),
+                'discount' => 1500, 'terms' => 'Delivery every Saturday. Payment within 30 days.', 'items' => [$item(0, 40), $item(1, 30), $item(5, 60), $item(8, 24)]]);
+            if ($q) {
+                $this->try('POST', "quotations/{$q['data']['id']}/sent");
+            }
+        }
+        if ($office) {
+            $this->try('POST', 'quotations', ['customer_id' => $office, 'deal_id' => $deals['Office pantry restock (Q1)'] ?? null, 'valid_until' => $now->copy()->addDays(15)->toDateString(),
+                'items' => [$item(8, 20), $item(9, 30), $item(11, 24)]]);
+            $q = $this->try('POST', 'quotations', ['customer_id' => $office, 'valid_until' => $now->copy()->addDays(7)->toDateString(), 'items' => [$item(9, 12), $item(10, 12)]]);
+            if ($q) {
+                $this->try('POST', "quotations/{$q['data']['id']}/sent");
+                $this->try('POST', "quotations/{$q['data']['id']}/accepted");
+            }
+        }
+        if ($hotel) {
+            $q = $this->try('POST', 'quotations', ['customer_id' => $hotel, 'valid_until' => $now->copy()->addDays(7)->toDateString(), 'items' => [$item(0, 10), $item(1, 10)]]);
+            if ($q) {
+                $this->try('POST', "quotations/{$q['data']['id']}/sent");
+                $this->try('POST', "quotations/{$q['data']['id']}/convert", ['complete' => true]);
+            }
+        }
+
+        // Customer lists and campaigns.
+        $vip = $this->try('POST', 'segments', ['name' => 'Regular shoppers', 'description' => 'Bought 4 or more times', 'filters' => ['min_orders' => 4]]);
+        $this->try('POST', 'segments', ['name' => 'Not seen for 3 weeks', 'filters' => ['not_bought_days' => 21, 'min_orders' => 1, 'has_phone' => true]]);
+        $this->try('POST', 'segments', ['name' => 'Owe us money', 'filters' => ['owes' => true]]);
+        $coupons = collect($this->api('GET', 'coupons?all=1')['data'])->keyBy('code');
+        $sent = $this->try('POST', 'campaigns', ['name' => 'Eid offer to regular shoppers', 'channel' => 'sms', 'segment_id' => $vip['data']['id'] ?? null,
+            'coupon_id' => $coupons['EID500']['id'] ?? null, 'message' => 'Eid Mubarak from Rahim Traders! 500 taka off orders over 5,000 with code EID500.']);
+        if ($sent) {
+            $this->try('POST', "campaigns/{$sent['data']['id']}/send");
+        }
+        $this->try('POST', 'campaigns', ['name' => 'Welcome back offer', 'channel' => 'sms', 'coupon_id' => $coupons['WELCOME10']['id'] ?? null,
+            'message' => 'We miss you! 10% off your next visit with code WELCOME10.']);
     }
 
     /** A couple of walk-in sales at the current time, so "today" fills up during the day. */

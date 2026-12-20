@@ -1,6 +1,6 @@
 import apiClient from './client'
 
-export interface Customer { id: number; name: string; email?: string; phone?: string; address?: string; tax_number?: string; status: string }
+export interface Customer { id: number; name: string; email?: string; phone?: string; address?: string; tax_number?: string; status: string; loyalty_points?: string; credit_limit?: string | null; payment_terms_days?: number }
 
 export interface OrderItem {
   id: number; product_id: number; name: string; sku?: string
@@ -31,6 +31,7 @@ export interface OrderLineInput { product_id: number; quantity: number; unit_pri
 export interface OrderInput {
   customer_id?: number | null; warehouse_id?: number | null; notes?: string; discount?: number
   items: OrderLineInput[]; complete?: boolean
+  due_date?: string | null; coupon_code?: string; loyalty_points?: number
   payments?: Array<{ amount: number; method: string; reference?: string }>
   tendered?: number
 }
