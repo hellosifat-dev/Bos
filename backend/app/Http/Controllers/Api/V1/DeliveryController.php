@@ -19,7 +19,7 @@ class DeliveryController extends CrudController
     protected string $model = Delivery::class;
     protected string $module = 'delivery';
     protected array $searchable = ['number', 'contact_name', 'phone', 'address', 'area'];
-    protected array $with = ['order:id,number,total,paid_total,payment_status', 'customer:id,name,phone', 'driver:id,first_name,last_name,phone'];
+    protected array $with = ['order:id,number,status,total,paid_total,returned_total,refunded_total,payment_status', 'customer:id,name,phone', 'driver:id,first_name,last_name,phone'];
     protected array $filters = ['status', 'driver_id', 'customer_id', 'area'];
     protected string $orderBy = 'id';
     protected string $orderDir = 'desc';
@@ -78,7 +78,8 @@ class DeliveryController extends CrudController
             'on_the_road'   => (clone $base)->where('status', 'dispatched')->count(),
             'delivered_today' => (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', $dayStart)->count(),
             'failed'        => (clone $base)->where('status', 'failed')->count(),
-            'cash_to_collect' => round((float) (clone $base)->where('status', 'dispatched')->sum('cod_amount'), 2),
+            'cash_to_collect' => round((clone $base)->where('status', 'dispatched')->where('cod_amount', '>', 0)->with('order')->get()
+                ->sum(fn (Delivery $d) => min((float) $d->cod_amount, (float) ($d->order?->balance_due ?? 0))), 2),
             'cash_today'    => round((float) (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', $dayStart)->sum('collected_amount'), 2),
             'today'         => $today,
         ];
@@ -100,6 +101,9 @@ class DeliveryController extends CrudController
         }
         if ($record && !$record->order_id && (float) ($data['cod_amount'] ?? 0) > 0) {
             throw \Illuminate\Validation\ValidationException::withMessages(['cod_amount' => ['Cash can only be collected against an order.']]);
+        }
+        if ($record?->order && isset($data['cod_amount'])) {
+            $this->wholesale->checkCash($record->order, (float) $data['cod_amount']);
         }
         unset($data['order_id']);
         return $data;

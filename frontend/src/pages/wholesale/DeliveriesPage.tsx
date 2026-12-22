@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { MapPin, Package, Phone, Plus, RotateCcw, Truck, CheckCircle2, XCircle } from 'lucide-react'
-import { deliveryApi, deliveryStatus, personName, type Delivery, type DeliveryStatus, type StatusInput } from '@/api/wholesale'
+import { deliveryApi, toCollect, deliveryStatus, personName, type Delivery, type DeliveryStatus, type StatusInput } from '@/api/wholesale'
 import type { Customer, Order } from '@/api/sales'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -145,7 +145,7 @@ function DeliveryCard({ d, manager, onAction }: { d: Delivery; manager: boolean;
       <p className="mt-1.5 flex gap-1.5 text-sm text-gray-600"><MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" /><span>{d.address}{d.area ? <span className="text-gray-400"> · {d.area}</span> : null}</span></p>
       {d.phone && <a href={`tel:${d.phone}`} className="mt-1 flex items-center gap-1.5 text-sm text-primary-700 hover:underline"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{d.phone}</a>}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
-        {Number(d.cod_amount) > 0 && <span className="font-medium text-amber-700">Collect {money(d.cod_amount)}</span>}
+        {toCollect(d) > 0 && <span className="font-medium text-amber-700">Collect {money(toCollect(d))}</span>}
         {d.driver && <span className="flex items-center gap-1"><Truck className="h-3.5 w-3.5" aria-hidden="true" />{personName(d.driver)}{d.vehicle ? `, ${d.vehicle}` : ''}</span>}
         {d.dispatched_at && d.status === 'dispatched' && <span>Left {time(d.dispatched_at)}</span>}
         {d.scheduled_for && d.status !== 'dispatched' && <span>For {formatDate(d.scheduled_for, 'EEE, MMM d')}</span>}
@@ -179,7 +179,7 @@ function ActionModal({ action, onClose }: { action: Action | null; onClose: () =
     const d = action.delivery
     setDriver(d.driver_id)
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-    setF({ vehicle: d.vehicle ?? '', collected: d.order && Number(d.cod_amount) > 0 ? String(Number(d.cod_amount)) : '', method: 'cash', received: d.contact_name ?? '', reason: '', date: tomorrow })
+    setF({ vehicle: d.vehicle ?? '', collected: toCollect(d) > 0 ? String(toCollect(d)) : '', method: 'cash', received: d.contact_name ?? '', reason: '', date: tomorrow })
   }, [action])
 
   const save = useMutation({
@@ -209,7 +209,7 @@ function ActionModal({ action, onClose }: { action: Action | null; onClose: () =
           <Input label="Vehicle" value={f.vehicle} onChange={(e) => setF({ ...f, vehicle: e.target.value })} placeholder="e.g. Van 2" />
         </>}
         {action.to === 'delivered' && <>
-          {d.order && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Order {d.order.number}: {money(d.order.total)}, paid {money(d.order.paid_total)}.</p>}
+          {d.order && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Order {d.order.number}: {money(d.order.total)}, {money(d.order.balance_due)} left to pay.</p>}
           <div className="grid grid-cols-2 gap-3">
             <Input label="Cash collected" type="number" min="0" step="any" value={f.collected} onChange={(e) => setF({ ...f, collected: e.target.value })} disabled={!d.order} />
             <Select label="How" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} disabled={!d.order}
@@ -252,7 +252,7 @@ function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) 
       ...x,
       address: !x.address || x.address === last.address ? next.address : x.address,
       phone: !x.phone || x.phone === last.phone ? next.phone : x.phone,
-      cod: order ? String(Math.max(Number(order.total) - Number(order.paid_total), 0)) : '',
+      cod: order ? String(order.balance_due) : '',
     }))
   }, [order, customer])
 
@@ -271,7 +271,7 @@ function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) 
       <div className="space-y-3">
         <AsyncCombobox<Order> label="From an order" endpoint="/orders" params={{ status: 'completed' }} value={order} onChange={setOrder} nullLabel="No order"
                               getLabel={(o) => `${o.number}${o.customer ? `, ${o.customer.name}` : ''}`}
-                              getDescription={(o) => `${money(o.total)}${o.payment_status !== 'paid' ? `, ${money(Number(o.total) - Number(o.paid_total))} due` : ', paid'}`} placeholder="Search orders…" />
+                              getDescription={(o) => `${money(o.total)}${o.balance_due > 0 ? `, ${money(o.balance_due)} due` : ', paid'}`} placeholder="Search orders…" />
         {!order && <AsyncCombobox<Customer> label="Customer" endpoint="/customers" value={customer} onChange={setCustomer} getLabel={(c) => c.name} getDescription={(c) => c.phone ?? undefined} placeholder="Search customers…" />}
         <Input label="Address *" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         <div className="grid gap-3 sm:grid-cols-2">

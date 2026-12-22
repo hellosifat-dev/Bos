@@ -121,6 +121,9 @@ class WholesaleService
             if (!$order && (float) ($data['cod_amount'] ?? 0) > 0) {
                 throw ValidationException::withMessages(['cod_amount' => ['Cash can only be collected against an order. Choose the order first.']]);
             }
+            if ($order && isset($data['cod_amount'])) {
+                $this->checkCash($order, (float) $data['cod_amount']);
+            }
             $customer = $order?->customer ?? (!empty($data['customer_id']) ? Customer::find($data['customer_id']) : null);
             $address = $data['address'] ?? $customer?->address;
             if (!$address) {
@@ -154,6 +157,14 @@ class WholesaleService
             }
             return $delivery;
         });
+    }
+
+    /** A driver must not be sent to collect more than the order still owes after returns and payments. */
+    public function checkCash(Order $order, float $amount): void
+    {
+        if (round($amount, 2) > $order->balance_due) {
+            throw ValidationException::withMessages(['cod_amount' => ["Order {$order->number} has only " . number_format($order->balance_due, 2) . ' left to pay.']]);
+        }
     }
 
     /** Move a delivery along: packed → dispatched → delivered, or failed / cancelled. */

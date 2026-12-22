@@ -110,10 +110,12 @@ export interface Delivery {
   driver_id: number | null; vehicle: string | null; scheduled_for: string | null
   cod_amount: string; collected_amount: string | null; received_by: string | null; failure_reason: string | null; notes: string | null
   packed_at: string | null; dispatched_at: string | null; delivered_at: string | null; created_at: string
-  order?: { id: number; number: string; total: string; paid_total: string; payment_status: string } | null
+  order?: { id: number; number: string; total: string; paid_total: string; balance_due: number; payment_status: string } | null
   customer?: { id: number; name: string; phone: string | null } | null
   driver?: (Person & { phone?: string | null }) | null
 }
+/** Cash still to take at the door. The order may have been paid or returned since the delivery was made. */
+export const toCollect = (d: Delivery) => Math.min(Number(d.cod_amount), Number(d.order?.balance_due ?? 0))
 export interface DeliverySummary {
   to_pack: number; on_the_road: number; delivered_today: number; failed: number; cash_to_collect: number; cash_today: number; today: string
 }

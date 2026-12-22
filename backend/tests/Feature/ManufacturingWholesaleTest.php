@@ -231,6 +231,25 @@ class ManufacturingWholesaleTest extends TestCase
         $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'pending'], $h)->assertOk();
         $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'cancelled'], $h)->assertOk();
 
+        // The delivery form fills the address from the chosen order.
+        $this->getJson('/api/v1/orders', $h)->assertOk()->assertJsonPath('data.0.customer.address', '12 Station Road, Mirpur');
+
+        // After a partial return the driver collects only what is still owed, also on a delivery already on its way.
+        $owed = $this->postJson('/api/v1/orders', ['customer_id' => $dealer, 'complete' => true, 'items' => [['product_id' => $soap, 'quantity' => 5]]], $h)->assertCreated()->json('data');
+        $run = $this->postJson('/api/v1/deliveries', ['order_id' => $owed['id'], 'driver_id' => $driverId], $h)->assertCreated()->json('data');
+        $this->assertEquals($owed['total'], $run['cod_amount']);
+        $this->postJson("/api/v1/deliveries/{$run['id']}/status", ['status' => 'dispatched'], $h)->assertOk();
+        $this->postJson("/api/v1/orders/{$owed['id']}/return", ['lines' => [['item_id' => $owed['items'][0]['id'], 'quantity' => 1]]], $h)->assertOk();
+        $left = round($owed['total'] * 0.8, 2);
+        $this->assertEquals($left, $this->getJson("/api/v1/deliveries/{$run['id']}", $h)->assertOk()->json('data.order.balance_due'));
+        $this->assertEquals($left, $this->getJson('/api/v1/deliveries', $h)->json('summary.cash_to_collect'));
+        $this->putJson("/api/v1/deliveries/{$run['id']}", ['cod_amount' => $owed['total']], $h)->assertStatus(422)->assertJsonValidationErrors('cod_amount');
+        $this->postJson("/api/v1/deliveries/{$run['id']}/status", ['status' => 'failed', 'failure_reason' => 'Nobody home'], $h)->assertOk();
+        $this->postJson('/api/v1/deliveries', ['order_id' => $owed['id'], 'cod_amount' => $owed['total']], $h)->assertStatus(422)->assertJsonValidationErrors('cod_amount');
+        $next = $this->postJson('/api/v1/deliveries', ['order_id' => $owed['id']], $h)->assertCreated()->json('data');
+        $this->assertEquals($left, $next['cod_amount']);
+        $this->postJson("/api/v1/deliveries/{$next['id']}/status", ['status' => 'cancelled'], $h)->assertOk();
+
         // Cash needs an order to go against. Sales staff can book a delivery that someone else drives.
         $this->postJson('/api/v1/deliveries', ['customer_id' => $dealer, 'cod_amount' => 100], $h)->assertStatus(422)->assertJsonValidationErrors('cod_amount');
         [$seller] = $this->staff('seller2@example.com', 'sales_staff', 'Nila Seller');
