@@ -3,7 +3,6 @@ import { priceListApi } from '@/api/wholesale'
 import type { Customer } from '@/api/sales'
 
 /** The chosen customer's price list. The server applies it to lines without a price, so forms must show the same. */
-// eslint-disable-next-line react-refresh/only-export-components
 export function useCustomerPrices(customer: Customer | null) {
   const q = useQuery({
     queryKey: ['customer-prices', customer?.id], enabled: !!customer, retry: 1,
