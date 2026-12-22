@@ -131,6 +131,16 @@ class ManufacturingWholesaleTest extends TestCase
 
         $list = $this->getJson('/api/v1/production', $h)->assertOk();
         $this->assertSame(1, $list->json('summary.done_month'));
+
+        // Only 10 boxes are left for a run of 40: it cannot finish as planned, but can with what was really made and used.
+        $short = $this->postJson('/api/v1/production', ['bom_id' => $bomId, 'warehouse_id' => $this->warehouse, 'quantity' => 40], $planner)->assertCreated()->json('data');
+        $this->postJson("/api/v1/production/{$short['id']}/complete", [], $planner)->assertStatus(422);
+        $this->assertEquals(89.5, $this->stock($flour));
+        $boxLine = collect($short['lines'])->firstWhere('product_id', $box)['id'];
+        $this->postJson("/api/v1/production/{$short['id']}/complete", ['produced_quantity' => 10, 'lines' => [['id' => $boxLine, 'used_quantity' => 10]]], $planner)->assertOk();
+        $this->assertEquals(48, $this->stock($biscuit));
+        $this->assertEquals(0, $this->stock($box));
+        $this->balanced();
     }
 
     public function test_price_lists_and_deliveries(): void

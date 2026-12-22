@@ -155,6 +155,8 @@ class PurchasingService
     public function receive(PurchaseOrder $order, array $lines = [], ?array $bill = null): SupplierBill
     {
         return DB::transaction(function () use ($order, $lines, $bill) {
+            // Same lock as finishing a production run: both change average costs.
+            Business::whereKey($order->business_id)->lockForUpdate()->first();
             $order = $this->lock($order);
             if (!in_array($order->status, ['approved', 'partial'], true)) {
                 throw ValidationException::withMessages(['status' => ['Only approved purchase orders can be received.']]);

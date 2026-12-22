@@ -182,6 +182,8 @@ class ManufacturingService
     public function complete(ProductionOrder $order, array $data = []): ProductionOrder
     {
         return DB::transaction(function () use ($order, $data) {
+            // One at a time per business: the average cost is read, worked out and written back.
+            Business::whereKey($order->business_id)->lockForUpdate()->first();
             $order = ProductionOrder::with('lines.product', 'product', 'warehouse')->lockForUpdate()->findOrFail($order->id);
             if (!in_array($order->status, ['draft', 'in_progress'], true)) {
                 throw ValidationException::withMessages(['status' => ['This run is already closed.']]);

@@ -396,7 +396,7 @@ export function ProductionRunPage() {
             {run.status === 'draft' && can('edit', 'manufacturing') && (
               <Button variant="secondary" icon={<Play className="h-4 w-4" />} loading={start.isPending} disabled={shortages.length > 0} onClick={() => start.mutate()}>Start</Button>
             )}
-            {can('approve', 'manufacturing') && <Button icon={<CheckCircle2 className="h-4 w-4" />} disabled={shortages.length > 0} onClick={() => setFinishing(true)}>Finish and add to stock</Button>}
+            {can('approve', 'manufacturing') && <Button icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => setFinishing(true)}>Finish and add to stock</Button>}
           </div>
         )}
       </div>
@@ -407,7 +407,7 @@ export function ProductionRunPage() {
           <div>
             <p className="font-medium">Not enough material in {run.warehouse?.name} to make this.</p>
             <ul className="mt-1 list-disc pl-5">{shortages.map((s) => <li key={s.product_id}>{s.name}: needs {qty(s.needed)}, has {qty(s.available)} (short {qty(s.short)})</li>)}</ul>
-            <p className="mt-1">Buy or move stock in, or plan a smaller run.</p>
+            <p className="mt-1">Buy or move stock in, or plan a smaller run. If you made fewer, finish the run with the amounts really made and used.</p>
           </div>
         </div>
       )}
