@@ -45,7 +45,7 @@ class OrderController extends Controller
     public function index(Request $request): JsonResponse
     {
         $page = Order::query()
-            ->with(['customer:id,name,phone,address'])
+            ->with(['customer:id,name'])
             ->withCount('items')
             ->when($request->query('status'), fn ($q, $v) => $q->where('status', $v))
             ->when($request->query('payment_status'), fn ($q, $v) => $q->whereIn('payment_status', explode(',', $v)))

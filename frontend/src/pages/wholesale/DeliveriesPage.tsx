@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { MapPin, Package, Phone, Plus, RotateCcw, Truck, CheckCircle2, XCircle } from 'lucide-react'
-import { deliveryApi, toCollect, deliveryStatus, personName, type Delivery, type DeliveryStatus, type StatusInput } from '@/api/wholesale'
-import type { Customer, Order } from '@/api/sales'
+import { deliveryApi, toCollect, deliveryStatus, personName, type Delivery, type DeliveryOrder, type DeliveryStatus, type Recipient, type StatusInput } from '@/api/wholesale'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -233,8 +232,8 @@ function ActionModal({ action, onClose }: { action: Action | null; onClose: () =
 function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient()
   const team = useTeam()
-  const [order, setOrder] = useState<Order | null>(null)
-  const [customer, setCustomer] = useState<Customer | null>(null)
+  const [order, setOrder] = useState<DeliveryOrder | null>(null)
+  const [customer, setCustomer] = useState<Recipient | null>(null)
   const [driver, setDriver] = useState<number | null>(null)
   const [f, setF] = useState({ address: '', area: '', phone: '', date: '', cod: '', notes: '' })
   const filled = useRef({ address: '', phone: '' })
@@ -269,10 +268,10 @@ function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) 
     <Modal open={open} onClose={onClose} size="lg" title="New delivery"
            footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={save.isPending} disabled={!f.address.trim()} onClick={() => save.mutate()}>Create delivery</Button></div>}>
       <div className="space-y-3">
-        <AsyncCombobox<Order> label="From an order" endpoint="/orders" params={{ status: 'completed' }} value={order} onChange={setOrder} nullLabel="No order"
+        <AsyncCombobox<DeliveryOrder> label="From an order" endpoint="/deliveries/orders" value={order} onChange={setOrder} nullLabel="No order"
                               getLabel={(o) => `${o.number}${o.customer ? `, ${o.customer.name}` : ''}`}
                               getDescription={(o) => `${money(o.total)}${o.balance_due > 0 ? `, ${money(o.balance_due)} due` : ', paid'}`} placeholder="Search orders…" />
-        {!order && <AsyncCombobox<Customer> label="Customer" endpoint="/customers" value={customer} onChange={setCustomer} getLabel={(c) => c.name} getDescription={(c) => c.phone ?? undefined} placeholder="Search customers…" />}
+        {!order && <AsyncCombobox<Recipient> label="Customer" endpoint="/deliveries/customers" value={customer} onChange={setCustomer} getLabel={(c) => c.name} getDescription={(c) => c.phone ?? undefined} placeholder="Search customers…" />}
         <Input label="Address *" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label="Area or route" value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} placeholder="e.g. Mirpur" />

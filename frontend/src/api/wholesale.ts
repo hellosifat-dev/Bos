@@ -116,6 +116,8 @@ export interface Delivery {
 }
 /** Cash still to take at the door. The order may have been paid or returned since the delivery was made. */
 export const toCollect = (d: Delivery) => Math.min(Number(d.cod_amount), Number(d.order?.balance_due ?? 0))
+export interface Recipient { id: number; name: string; phone: string | null; address: string | null }
+export interface DeliveryOrder { id: number; number: string; total: string; balance_due: number; customer: Recipient | null }
 export interface DeliverySummary {
   to_pack: number; on_the_road: number; delivered_today: number; failed: number; cash_to_collect: number; cash_today: number; today: string
 }

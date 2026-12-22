@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\Customer;
 use App\Models\Delivery;
+use App\Models\Order;
 use App\Services\AuditService;
 use App\Services\PermissionService;
 use App\Services\WholesaleService;
@@ -84,6 +86,32 @@ class DeliveryController extends CrudController
             'today'         => $today,
         ];
         return response()->json($payload);
+    }
+
+    /** Finished orders that still need a delivery. Whoever plans deliveries can look these up without access to all of sales. */
+    public function orders(Request $request): JsonResponse
+    {
+        $orders = Order::query()->with('customer:id,name,phone,address')
+            ->where('status', 'completed')
+            ->whereNotIn('id', Delivery::query()->select('order_id')->whereNotNull('order_id')->whereNotIn('status', ['failed', 'cancelled']))
+            ->when($request->query('search'), fn ($q, $v) => $q->where(fn ($q) => $q
+                ->whereRaw('LOWER(number) LIKE ?', ['%' . strtolower($v) . '%'])
+                ->orWhereHas('customer', fn ($c) => $c->whereRaw('LOWER(name) LIKE ?', ['%' . strtolower($v) . '%']))))
+            ->orderByDesc('id')->limit(20)->get();
+        return response()->json(['success' => true, 'data' => $orders->map(fn (Order $o) => [
+            'id' => $o->id, 'number' => $o->number, 'total' => $o->total, 'balance_due' => $o->balance_due,
+            'customer' => $o->customer?->only(['id', 'name', 'phone', 'address']),
+        ])]);
+    }
+
+    /** Names and addresses only, for a delivery without an order. */
+    public function customers(Request $request): JsonResponse
+    {
+        $customers = Customer::query()->select('id', 'name', 'phone', 'address')
+            ->when($request->query('search'), fn ($q, $v) => $q->where(fn ($q) => $q
+                ->whereRaw('LOWER(name) LIKE ?', ['%' . strtolower($v) . '%'])->orWhere('phone', 'like', "%{$v}%")))
+            ->orderBy('name')->limit(20)->get();
+        return response()->json(['success' => true, 'data' => $customers->map->only(['id', 'name', 'phone', 'address'])]);
     }
 
     public function store(Request $request): JsonResponse

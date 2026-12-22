@@ -231,11 +231,17 @@ class ManufacturingWholesaleTest extends TestCase
         $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'pending'], $h)->assertOk();
         $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'cancelled'], $h)->assertOk();
 
-        // The delivery form fills the address from the chosen order.
-        $this->getJson('/api/v1/orders', $h)->assertOk()->assertJsonPath('data.0.customer.address', '12 Station Road, Mirpur');
-
         // After a partial return the driver collects only what is still owed, also on a delivery already on its way.
         $owed = $this->postJson('/api/v1/orders', ['customer_id' => $dealer, 'complete' => true, 'items' => [['product_id' => $soap, 'quantity' => 5]]], $h)->assertCreated()->json('data');
+        // The store keeper can look up what to deliver and to whom, without access to sales.
+        $this->getJson('/api/v1/orders', $keeper)->assertForbidden();
+        $this->getJson('/api/v1/deliveries/orders?search=karim', $keeper)->assertOk()
+            ->assertJsonPath('data.0.id', $owed['id'])->assertJsonPath('data.0.customer.address', '12 Station Road, Mirpur');
+        $this->assertNotContains($orderId, array_column($this->getJson('/api/v1/deliveries/orders', $keeper)->json('data'), 'id'));
+        $found = $this->getJson('/api/v1/deliveries/customers?search=karim', $keeper)->assertOk()->json('data');
+        $this->assertSame([['id' => $dealer, 'name' => 'Karim Store', 'phone' => '01711000000', 'address' => '12 Station Road, Mirpur']], $found);
+        $this->getJson('/api/v1/deliveries/orders', $driver)->assertForbidden();
+        $this->getJson('/api/v1/deliveries/customers', $driver)->assertForbidden();
         $run = $this->postJson('/api/v1/deliveries', ['order_id' => $owed['id'], 'driver_id' => $driverId], $h)->assertCreated()->json('data');
         $this->assertEquals($owed['total'], $run['cod_amount']);
         $this->postJson("/api/v1/deliveries/{$run['id']}/status", ['status' => 'dispatched'], $h)->assertOk();

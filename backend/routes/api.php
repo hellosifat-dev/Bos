@@ -345,6 +345,8 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::get('price-lists/groups',        [PriceListController::class, 'groups'])->middleware('permission:view,price_lists');
             Route::get('customers/{id}/prices',     [PriceListController::class, 'forCustomer'])->middleware('permission:view,customers');
             crud('price-lists', PriceListController::class, 'price_lists');
+            Route::get('deliveries/orders',         [DeliveryController::class, 'orders'])->middleware('permission:create,delivery');
+            Route::get('deliveries/customers',      [DeliveryController::class, 'customers'])->middleware('permission:create,delivery');
             crud('deliveries', DeliveryController::class, 'delivery');
             Route::post('deliveries/{id}/status',   [DeliveryController::class, 'status'])->middleware('permission:edit,delivery');
 
