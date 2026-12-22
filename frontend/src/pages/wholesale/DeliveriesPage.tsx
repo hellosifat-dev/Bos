@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { MapPin, Package, Phone, Plus, RotateCcw, Truck, CheckCircle2, XCircle } from 'lucide-react'
@@ -179,7 +179,7 @@ function ActionModal({ action, onClose }: { action: Action | null; onClose: () =
     const d = action.delivery
     setDriver(d.driver_id)
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-    setF({ vehicle: d.vehicle ?? '', collected: Number(d.cod_amount) > 0 ? String(Number(d.cod_amount)) : '', method: 'cash', received: d.contact_name ?? '', reason: '', date: tomorrow })
+    setF({ vehicle: d.vehicle ?? '', collected: d.order && Number(d.cod_amount) > 0 ? String(Number(d.cod_amount)) : '', method: 'cash', received: d.contact_name ?? '', reason: '', date: tomorrow })
   }, [action])
 
   const save = useMutation({
@@ -237,14 +237,23 @@ function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) 
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [driver, setDriver] = useState<number | null>(null)
   const [f, setF] = useState({ address: '', area: '', phone: '', date: '', cod: '', notes: '' })
+  const filled = useRef({ address: '', phone: '' })
 
   useEffect(() => {
-    if (open) { setOrder(null); setCustomer(null); setDriver(null); setF({ address: '', area: '', phone: '', date: new Date().toISOString().slice(0, 10), cod: '', notes: '' }) }
+    if (open) { filled.current = { address: '', phone: '' }; setOrder(null); setCustomer(null); setDriver(null); setF({ address: '', area: '', phone: '', date: new Date().toISOString().slice(0, 10), cod: '', notes: '' }) }
   }, [open])
   useEffect(() => {
     const c = order?.customer ?? customer
-    if (c) setF((x) => ({ ...x, address: x.address || c.address || '', phone: x.phone || c.phone || '' }))
-    if (order) setF((x) => ({ ...x, cod: String(Math.max(Number(order.total) - Number(order.paid_total), 0)) }))
+    // A new recipient replaces what the last one filled in, but not what was typed by hand.
+    const last = filled.current
+    const next = { address: c?.address ?? '', phone: c?.phone ?? '' }
+    filled.current = next
+    setF((x) => ({
+      ...x,
+      address: !x.address || x.address === last.address ? next.address : x.address,
+      phone: !x.phone || x.phone === last.phone ? next.phone : x.phone,
+      cod: order ? String(Math.max(Number(order.total) - Number(order.paid_total), 0)) : '',
+    }))
   }, [order, customer])
 
   const save = useMutation({
@@ -269,7 +278,7 @@ function NewDelivery({ open, onClose }: { open: boolean; onClose: () => void }) 
           <Input label="Area or route" value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} placeholder="e.g. Mirpur" />
           <Input label="Phone" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
           <Input label="Deliver on" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
-          <Input label="Cash to collect" type="number" min="0" step="any" value={f.cod} onChange={(e) => setF({ ...f, cod: e.target.value })} placeholder="0" />
+          <Input label="Cash to collect" type="number" min="0" step="any" value={f.cod} onChange={(e) => setF({ ...f, cod: e.target.value })} placeholder={order ? '0' : 'Needs an order'} disabled={!order} />
         </div>
         <PersonSelect label="Driver" value={driver} onChange={setDriver} team={team} placeholder="Choose later" />
         <Input label="Notes" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />

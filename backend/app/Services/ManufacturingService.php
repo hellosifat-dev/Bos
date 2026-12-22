@@ -240,11 +240,15 @@ class ManufacturingService
 
     public function cancel(ProductionOrder $order): ProductionOrder
     {
-        if (!in_array($order->status, ['draft', 'in_progress'], true)) {
-            throw ValidationException::withMessages(['status' => ['This run is already closed.']]);
-        }
-        $order->update(['status' => 'cancelled']);
-        return $order;
+        return DB::transaction(function () use ($order) {
+            // Read again under the lock, so a run finished in the meantime is not overwritten.
+            $order = ProductionOrder::lockForUpdate()->findOrFail($order->id);
+            if (!in_array($order->status, ['draft', 'in_progress'], true)) {
+                throw ValidationException::withMessages(['status' => ['This run is already closed.']]);
+            }
+            $order->update(['status' => 'cancelled']);
+            return $order;
+        });
     }
 
     /** A product cannot be one of its own materials, and each material must track stock. */

@@ -103,6 +103,15 @@ class ManufacturingWholesaleTest extends TestCase
         $this->assertEquals(885, $done->json('data.material_cost'));          // 10.5×50 + 2×80 + 40×5
         $this->assertEquals(round(1085 / 38, 4), (float) $done->json('data.unit_cost'));
         $this->postJson("/api/v1/production/{$run['id']}/complete", [], $planner)->assertStatus(422);
+        $this->postJson("/api/v1/production/{$run['id']}/cancel", [], $planner)->assertStatus(422);
+        // A cancel that read the run before it was finished must not overwrite it.
+        $stale = \App\Models\ProductionOrder::withoutGlobalScopes()->find($run['id'])->forceFill(['status' => 'in_progress'])->syncOriginal();
+        try {
+            app(\App\Services\ManufacturingService::class)->cancel($stale);
+            $this->fail('A finished run was cancelled.');
+        } catch (\Illuminate\Validation\ValidationException) {
+            $this->assertSame('completed', \App\Models\ProductionOrder::withoutGlobalScopes()->find($run['id'])->status);
+        }
 
         $this->assertEquals(38, $this->stock($biscuit));
         $this->assertEquals(89.5, $this->stock($flour));
@@ -192,6 +201,13 @@ class ManufacturingWholesaleTest extends TestCase
         $this->assertSame('paid', $this->getJson("/api/v1/orders/{$orderId}", $h)->json('data.payment_status'));
         $this->assertEquals(1085, $this->getJson('/api/v1/deliveries', $keeper)->json('summary.cash_today'));
         $this->putJson("/api/v1/deliveries/{$d1}", ['address' => 'Elsewhere'], $keeper)->assertStatus(422);
+
+        // Cash needs an order to go against. Sales staff can book a delivery that someone else drives.
+        $this->postJson('/api/v1/deliveries', ['customer_id' => $dealer, 'cod_amount' => 100], $h)->assertStatus(422)->assertJsonValidationErrors('cod_amount');
+        [$seller] = $this->staff('seller2@example.com', 'sales_staff', 'Nila Seller');
+        $booked = $this->postJson('/api/v1/deliveries', ['customer_id' => $dealer], $seller)->assertCreated()->json('data.id');
+        $this->putJson("/api/v1/deliveries/{$booked}", ['cod_amount' => 100], $h)->assertStatus(422);
+        $this->deleteJson("/api/v1/deliveries/{$booked}", [], $h)->assertOk();
 
         // A run without an order: the customer was out. It goes back in the queue for tomorrow.
         $d2 = $this->postJson('/api/v1/deliveries', ['customer_id' => $walkIn, 'address' => 'House 5, Road 3, Uttara', 'driver_id' => $driverId], $h)

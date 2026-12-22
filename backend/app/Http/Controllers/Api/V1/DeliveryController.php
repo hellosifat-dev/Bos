@@ -90,13 +90,16 @@ class DeliveryController extends CrudController
         $data = $request->validate($this->rules($request));
         $delivery = $this->wholesale->createDelivery(app('current_business'), $data);
         $this->audit->record('create', $this->module, $delivery->id, null, $data);
-        return response()->json(['success' => true, 'message' => "Delivery {$delivery->number} created.", 'data' => $this->present($this->query($request)->findOrFail($delivery->id))], 201);
+        return response()->json(['success' => true, 'message' => "Delivery {$delivery->number} created.", 'data' => $this->present($delivery->fresh($this->with))], 201);
     }
 
     protected function prepare(array $data, Request $request, ?Model $record = null): array
     {
         if ($record && in_array($record->status, ['delivered', 'cancelled'], true) && array_diff(array_keys($data), ['notes'])) {
             throw \Illuminate\Validation\ValidationException::withMessages(['status' => ['This delivery is closed. Only the notes can change.']]);
+        }
+        if ($record && !$record->order_id && (float) ($data['cod_amount'] ?? 0) > 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['cod_amount' => ['Cash can only be collected against an order.']]);
         }
         unset($data['order_id']);
         return $data;

@@ -116,6 +116,9 @@ class WholesaleService
             if ($order && Delivery::where('order_id', $order->id)->whereNotIn('status', ['failed', 'cancelled'])->exists()) {
                 throw ValidationException::withMessages(['order_id' => ["Order {$order->number} already has a delivery."]]);
             }
+            if (!$order && (float) ($data['cod_amount'] ?? 0) > 0) {
+                throw ValidationException::withMessages(['cod_amount' => ['Cash can only be collected against an order. Choose the order first.']]);
+            }
             $customer = $order?->customer ?? (!empty($data['customer_id']) ? Customer::find($data['customer_id']) : null);
             $address = $data['address'] ?? $customer?->address;
             if (!$address) {
