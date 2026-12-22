@@ -185,6 +185,7 @@ class ManufacturingWholesaleTest extends TestCase
         $this->postJson("/api/v1/deliveries/{$d1}/status", ['status' => 'delivered'], $driver2)->assertNotFound();
         $this->postJson("/api/v1/deliveries/{$d1}/status", ['status' => 'cancelled'], $driver)->assertForbidden();
         $this->postJson('/api/v1/deliveries', ['address' => 'Somewhere'], $driver)->assertForbidden();
+        $this->putJson("/api/v1/deliveries/{$d1}", ['cod_amount' => 0], $driver)->assertForbidden();
         $this->assertEquals(1085, $this->getJson('/api/v1/deliveries', $keeper)->json('summary.cash_to_collect'));
         $this->postJson("/api/v1/deliveries/{$d1}/status", ['status' => 'delivered', 'collected_amount' => 1085, 'received_by' => 'Karim'], $driver)
             ->assertOk()->assertJsonPath('data.status', 'delivered');

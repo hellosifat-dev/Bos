@@ -33,7 +33,7 @@ class ProductionController extends Controller
         $page = $q->paginate(min((int) $request->query('per_page', 25), 100));
 
         $counts = ProductionOrder::query()->selectRaw('status, COUNT(*) as n')->groupBy('status')->pluck('n', 'status');
-        $month = ProductionOrder::where('status', 'completed')->where('completed_at', '>=', now()->startOfMonth());
+        $month = ProductionOrder::where('status', 'completed')->where('completed_at', '>=', now(app('current_business')->timezone ?: config('app.timezone'))->startOfMonth()->utc());
 
         return response()->json([
             'success' => true,

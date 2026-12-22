@@ -138,7 +138,7 @@ class WholesaleService
                 'driver_id'     => $data['driver_id'] ?? null,
                 'vehicle'       => $data['vehicle'] ?? null,
                 'status'        => 'pending',
-                'scheduled_for' => $data['scheduled_for'] ?? now()->toDateString(),
+                'scheduled_for' => $data['scheduled_for'] ?? now($business->timezone ?: config('app.timezone'))->toDateString(),
                 'cod_amount'    => array_key_exists('cod_amount', $data) && $data['cod_amount'] !== null
                     ? round((float) $data['cod_amount'], 2)
                     : ($order ? (float) $order->balance_due : 0),

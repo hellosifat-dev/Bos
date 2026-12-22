@@ -69,14 +69,17 @@ class DeliveryController extends CrudController
         if (!$this->canManage($request)) {
             $base->where('driver_id', $request->user()->id);
         }
-        $today = now()->toDateString();
+        // "Today" is the business's own day, not the server's UTC day.
+        $local = now(app('current_business')->timezone ?: config('app.timezone'));
+        $today = $local->toDateString();
+        $dayStart = $local->copy()->startOfDay()->utc();
         $payload['summary'] = [
             'to_pack'       => (clone $base)->where('status', 'pending')->count(),
             'on_the_road'   => (clone $base)->where('status', 'dispatched')->count(),
-            'delivered_today' => (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', now()->startOfDay())->count(),
+            'delivered_today' => (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', $dayStart)->count(),
             'failed'        => (clone $base)->where('status', 'failed')->count(),
             'cash_to_collect' => round((float) (clone $base)->where('status', 'dispatched')->sum('cod_amount'), 2),
-            'cash_today'    => round((float) (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', now()->startOfDay())->sum('collected_amount'), 2),
+            'cash_today'    => round((float) (clone $base)->where('status', 'delivered')->where('delivered_at', '>=', $dayStart)->sum('collected_amount'), 2),
             'today'         => $today,
         ];
         return response()->json($payload);
@@ -97,6 +100,15 @@ class DeliveryController extends CrudController
         }
         unset($data['order_id']);
         return $data;
+    }
+
+    /** Drivers close their runs through status(); the address, driver and cash to collect are the dispatcher's. */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        if (!$this->canManage($request)) {
+            return response()->json(['success' => false, 'message' => 'Only the dispatcher can do that.'], 403);
+        }
+        return parent::update($request, $id);
     }
 
     /** Move it along: packed, dispatched, delivered, failed, cancelled or back to pending. */

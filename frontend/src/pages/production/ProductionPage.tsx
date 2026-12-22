@@ -76,9 +76,9 @@ function RunList() {
         <Stat label="Runs finished this month" value={String(s.done_month)} />
         <Stat label="Made this month, at cost" value={money(s.value_month)} />
       </div>
-      <div className="flex justify-end">
+      <div className="ml-auto w-48">
         <Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} placeholder="All runs"
-                options={(Object.keys(runStatus) as RunStatus[]).map((k) => ({ value: k, label: runStatus[k].label }))} className="w-48" />
+                options={(Object.keys(runStatus) as RunStatus[]).map((k) => ({ value: k, label: runStatus[k].label }))} />
       </div>
       {data.data.length === 0 ? (
         <div className="rounded-xl border border-dashed border-gray-300 bg-white p-12 text-center text-sm text-gray-500">
@@ -252,14 +252,16 @@ function BomEditor({ bom, onClose }: { bom: Bom | 'new' | null; onClose: () => v
           <p className="mb-1.5 text-sm font-medium text-gray-700">Materials</p>
           <div className="space-y-2">
             {lines.map((l, i) => (
-              <div key={l.key} className="flex items-start gap-2">
-                <div className="flex-1">
+              <div key={l.key} className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                   <AsyncCombobox<ProductOpt> ariaLabel={`Material ${i + 1}`} endpoint="/products" params={{ status: 'active', type: 'standard' }}
                                              value={l.product} onChange={(p) => setLine(l.key, { product: p })} placeholder="Search materials…"
                                              getLabel={(p) => p.name} getDescription={(p) => `Cost ${money(p.cost_price)}${p.stock_quantity !== undefined ? ` · in stock ${qty(p.stock_quantity)}` : ''}`} />
                 </div>
-                <Input aria-label={`Quantity, material ${i + 1}`} type="number" min="0" step="any" value={l.quantity} placeholder="Qty"
-                       onChange={(e) => setLine(l.key, { quantity: e.target.value })} className="w-28" />
+                <div className="w-28 shrink-0">
+                  <Input aria-label={`Quantity, material ${i + 1}`} type="number" min="0" step="any" value={l.quantity} placeholder="Qty"
+                         onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
+                </div>
                 <span className="w-24 pt-2 text-right text-sm tabular-nums text-gray-500">{l.product ? money(Number(l.quantity || 0) * Number(l.product.cost_price ?? 0)) : ''}</span>
                 <Button variant="ghost" size="sm" aria-label={`Remove material ${i + 1}`} className="mt-0.5"
                         onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [{ key: ++k, product: null, quantity: '' }]))}>
@@ -487,7 +489,7 @@ function FinishModal({ run, onClose, onDone }: { run: ProductionRun | null; onCl
             {(run.lines ?? []).map((l) => (
               <div key={l.id} className="flex items-center gap-3">
                 <label htmlFor={`used-${l.id}`} className="flex-1 text-sm text-gray-700">{l.product?.name}<span className="ml-1 text-xs text-gray-400">planned {qty(l.quantity)}</span></label>
-                <Input id={`used-${l.id}`} type="number" min="0" step="any" value={used[l.id] ?? ''} onChange={(e) => setUsed({ ...used, [l.id]: e.target.value })} className="w-28" />
+                <div className="w-28 shrink-0"><Input id={`used-${l.id}`} type="number" min="0" step="any" value={used[l.id] ?? ''} onChange={(e) => setUsed({ ...used, [l.id]: e.target.value })} /></div>
               </div>
             ))}
           </div>

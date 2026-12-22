@@ -129,7 +129,7 @@ function PriceListEditor({ list, onClose }: { list: PriceList | 'new' | null; on
             <Input label="Customer group" list="customer-groups" value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })} placeholder="e.g. Dealer" />
             <datalist id="customer-groups">{(groups.data ?? []).map((g) => <option key={g.customer_group} value={g.customer_group}>{g.customers} customers</option>)}</datalist>
           </div>
-          <Input label="Discount on other products (%)" type="number" min="0" max="100" step="any" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} />
+          <Input label="Other products, % off" type="number" min="0" max="100" step="any" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} />
         </div>
 
         <div>
@@ -137,15 +137,19 @@ function PriceListEditor({ list, onClose }: { list: PriceList | 'new' | null; on
           <p className="mb-2 text-xs text-gray-500">Add the same product again with a higher “from quantity” for a bulk price.</p>
           <div className="space-y-2">
             {rows.map((r, i) => (
-              <div key={r.key} className="flex items-start gap-2">
-                <div className="flex-1">
+              <div key={r.key} className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+                <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                   <AsyncCombobox<ProductOpt> ariaLabel={`Product ${i + 1}`} endpoint="/products" params={{ status: 'active' }} value={r.product}
                                              onChange={(p) => setRow(r.key, { product: p })} getLabel={(p) => p.name}
                                              getDescription={(p) => `Normal price ${money(p.sell_price)}`} placeholder="Search products…" />
                 </div>
-                <Input aria-label={`From quantity, product ${i + 1}`} type="number" min="1" step="any" value={r.min} onChange={(e) => setRow(r.key, { min: e.target.value })} className="w-24" placeholder="From" />
-                <Input aria-label={`Price, product ${i + 1}`} type="number" min="0" step="any" value={r.price} onChange={(e) => setRow(r.key, { price: e.target.value })} className="w-28"
-                       placeholder={r.product?.sell_price ? String(Number(r.product.sell_price)) : 'Price'} />
+                <div className="w-24 shrink-0">
+                  <Input aria-label={`From quantity, product ${i + 1}`} type="number" min="1" step="any" value={r.min} onChange={(e) => setRow(r.key, { min: e.target.value })} placeholder="From" />
+                </div>
+                <div className="w-28 shrink-0">
+                  <Input aria-label={`Price, product ${i + 1}`} type="number" min="0" step="any" value={r.price} onChange={(e) => setRow(r.key, { price: e.target.value })}
+                         placeholder={r.product?.sell_price ? String(Number(r.product.sell_price)) : 'Price'} />
+                </div>
                 <Button variant="ghost" size="sm" aria-label={`Remove product ${i + 1}`} className="mt-0.5" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blankRow()]))}>
                   <Trash2 className="h-4 w-4 text-red-500" />
                 </Button>
