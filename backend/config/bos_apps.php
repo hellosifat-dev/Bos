@@ -114,6 +114,24 @@ return [
             'modules' => ['appointments'],
             'types' => ['service'],
         ],
+        'manufacturing' => [
+            'label' => 'Production', 'group' => 'Stock', 'icon' => 'factory', 'href' => '/app/production',
+            'description' => 'Bills of materials and production runs that turn materials into finished stock at true cost.',
+            'modules' => ['manufacturing'],
+            'types' => ['manufacturing'],
+        ],
+        'price_lists' => [
+            'label' => 'Price lists', 'group' => 'Sell', 'icon' => 'tags', 'href' => '/app/price-lists',
+            'description' => 'Wholesale prices per customer group, with quantity breaks, used by the till, orders and quotes.',
+            'modules' => ['price_lists'],
+            'types' => ['wholesale', 'b2b', 'manufacturing'],
+        ],
+        'delivery' => [
+            'label' => 'Deliveries', 'group' => 'Sell', 'icon' => 'truck', 'href' => '/app/deliveries',
+            'description' => 'Pack, dispatch with a driver, proof of delivery and cash collected at the door.',
+            'modules' => ['delivery'],
+            'types' => ['wholesale', 'b2b', 'ecommerce', 'manufacturing'],
+        ],
         'support' => [
             'label' => 'Support desk', 'group' => 'Sell', 'icon' => 'life-buoy', 'href' => '/app/support',
             'description' => 'Customer tickets and staff requests, with answer-by times, replies and internal notes.',

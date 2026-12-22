@@ -61,6 +61,10 @@ use App\Http\Controllers\Api\V1\MyRequestController;
 use App\Http\Controllers\Api\V1\DiningTableController;
 use App\Http\Controllers\Api\V1\RestaurantController;
 use App\Http\Controllers\Api\V1\AppointmentController;
+use App\Http\Controllers\Api\V1\BomController;
+use App\Http\Controllers\Api\V1\ProductionController;
+use App\Http\Controllers\Api\V1\PriceListController;
+use App\Http\Controllers\Api\V1\DeliveryController;
 use Illuminate\Support\Facades\Route;
 
 /** Register permission-guarded CRUD routes for a business-scoped resource. */
@@ -326,6 +330,25 @@ Route::get('/demo', fn () => response()->json(['success' => true, 'data' => conf
             Route::put('appointments/settings', [AppointmentController::class, 'updateSettings'])->middleware('permission:manage,appointments');
             crud('appointments', AppointmentController::class, 'appointments');
             Route::post('appointments/{id}/checkout', [AppointmentController::class, 'checkout'])->middleware('permission:pay,appointments');
+
+            // Manufacturing: bills of materials and production runs
+            crud('boms', BomController::class, 'manufacturing');
+            Route::get('production',                [ProductionController::class, 'index'])->middleware('permission:view,manufacturing');
+            Route::post('production',               [ProductionController::class, 'store'])->middleware('permission:create,manufacturing');
+            Route::get('production/{id}',           [ProductionController::class, 'show'])->middleware('permission:view,manufacturing');
+            Route::put('production/{id}',           [ProductionController::class, 'update'])->middleware('permission:edit,manufacturing');
+            Route::post('production/{id}/start',    [ProductionController::class, 'start'])->middleware('permission:edit,manufacturing');
+            Route::post('production/{id}/complete', [ProductionController::class, 'complete'])->middleware('permission:approve,manufacturing');
+            Route::post('production/{id}/cancel',   [ProductionController::class, 'cancel'])->middleware('permission:delete,manufacturing');
+
+            // Wholesale: price lists per customer group, deliveries
+            Route::get('price-lists/groups',        [PriceListController::class, 'groups'])->middleware('permission:view,price_lists');
+            Route::get('customers/{id}/prices',     [PriceListController::class, 'forCustomer'])->middleware('permission:view,customers');
+            crud('price-lists', PriceListController::class, 'price_lists');
+            Route::get('deliveries/orders',         [DeliveryController::class, 'orders'])->middleware('permission:create,delivery');
+            Route::get('deliveries/customers',      [DeliveryController::class, 'customers'])->middleware('permission:create,delivery');
+            crud('deliveries', DeliveryController::class, 'delivery');
+            Route::post('deliveries/{id}/status',   [DeliveryController::class, 'status'])->middleware('permission:edit,delivery');
 
             // ── Sales commission ────────────────────────────────────────
             crud('commission-rules', CommissionRuleController::class, 'commission');

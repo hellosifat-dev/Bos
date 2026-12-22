@@ -72,10 +72,12 @@ class DemoReset extends Command
                 'Authorization' => 'Bearer ' . $owner->createToken('demo-seed')->plainTextToken,
                 'X-Tenant-ID'   => (string) $owner->tenants()->value('tenants.id'),
             ];
-            // The demo owner runs three businesses: the shop, a restaurant and a salon.
-            \App\Models\Tenant::whereKey($this->headers['X-Tenant-ID'])->update(['max_businesses' => 5]);
+            // The demo owner runs five businesses: the shop, a restaurant, a salon, a bakery factory and a distributor.
+            \App\Models\Tenant::whereKey($this->headers['X-Tenant-ID'])->update(['max_businesses' => 7, 'max_users' => 25]);
             $this->seedShop($tz);
             $this->seedTypePacks($tz);
+            $this->seedFactory($tz);
+            $this->seedDistributor($tz);
         } finally {
             Carbon::setTestNow();
         }
@@ -944,6 +946,287 @@ class DemoReset extends Command
 
         $this->headers['X-Business-ID'] = (string) $shop;
         Carbon::setTestNow($resume);
+    }
+
+    /** Rahim Foods, a bakery factory: materials, three recipes, three weeks of runs and sales to dealers. */
+    private function seedFactory(string $tz): void
+    {
+        $resume = Carbon::now();
+        $shop = $this->headers['X-Business-ID'];
+        $at = fn (float $daysAgo) => Carbon::setTestNow($this->realNow->copy()->subMinutes((int) round($daysAgo * 1440)));
+        $day = fn (int $offset) => $this->realNow->copy()->setTimezone($tz)->addDays($offset)->toDateString();
+
+        $at(22);
+        $this->headers['X-Business-ID'] = (string) $this->api('POST', 'businesses', [
+            'name' => 'Rahim Foods', 'legal_name' => 'Rahim Foods Ltd.', 'business_types' => ['manufacturing'],
+            'country' => 'BD', 'currency' => 'BDT', 'timezone' => $tz, 'phone' => '+880 1700-000055',
+        ])['data']['id'];
+        $selim = $this->hire('Selim Reza', 'selim@rahimfoods.test', 'production_manager');
+        $driver = $this->hire('Kabir Hossain', 'kabir@rahimfoods.test', 'delivery_driver');
+
+        $units = [];
+        foreach ([['Kilogram', 'kg'], ['Piece', 'pc'], ['Pack', 'pk']] as [$n, $s]) {
+            $units[$s] = $this->api('POST', 'units', ['name' => $n, 'short_name' => $s])['data']['id'];
+        }
+        $materials = $this->api('POST', 'categories', ['name' => 'Raw materials'])['data']['id'];
+        $packing = $this->api('POST', 'categories', ['name' => 'Packaging'])['data']['id'];
+        $finished = $this->api('POST', 'categories', ['name' => 'Finished goods'])['data']['id'];
+
+        // [name, sku, category, unit, cost, price, opening stock, reorder level]; finished goods get their cost from production.
+        $id = [];
+        foreach ([
+            ['Wheat flour', 'RM-FLOUR', $materials, 'kg', 48, 55, 900, 200],
+            ['Sugar', 'RM-SUGAR', $materials, 'kg', 118, 130, 260, 60],
+            ['Vegetable fat', 'RM-FAT', $materials, 'kg', 190, 210, 180, 40],
+            ['Milk powder', 'RM-MILK', $materials, 'kg', 700, 760, 25, 8],
+            ['Yeast', 'RM-YEAST', $materials, 'kg', 420, 460, 8, 2],
+            ['Eggs', 'RM-EGG', $materials, 'pc', 11, 13, 720, 300],
+            ['Printed wrapper', 'PK-WRAP', $packing, 'pc', 2.2, 3, 4500, 1000],
+            ['Carton (20 packs)', 'PK-CARTON', $packing, 'pc', 28, 35, 260, 60],
+            ['Butter Biscuit 200 g', 'FG-BISCUIT', $finished, 'pk', 0, 45, 0, 100],
+            ['Toast Rusk 300 g', 'FG-RUSK', $finished, 'pk', 0, 50, 0, 80],
+            ['Plain Cake 250 g', 'FG-CAKE', $finished, 'pk', 0, 85, 0, 50],
+        ] as [$name, $sku, $cat, $unit, $cost, $price, $stock, $reorder]) {
+            $id[$sku] = $this->api('POST', 'products', [
+                'name' => $name, 'sku' => $sku, 'category_id' => $cat, 'unit_id' => $units[$unit],
+                'cost_price' => $cost, 'sell_price' => $price, 'reorder_level' => $reorder, 'opening_stock' => $stock,
+            ])['data']['id'];
+        }
+        $store = $this->api('GET', 'warehouses')['data'][0]['id'];
+
+        // [product, name, packs per batch, labour and gas per batch, materials]
+        $boms = [];
+        foreach ([
+            ['FG-BISCUIT', 'Butter biscuit, 200 packs', 200, 900, ['RM-FLOUR' => 22, 'RM-SUGAR' => 8, 'RM-FAT' => 6, 'RM-MILK' => 1.5, 'PK-WRAP' => 200, 'PK-CARTON' => 10]],
+            ['FG-RUSK', 'Toast rusk, 120 packs', 120, 700, ['RM-FLOUR' => 30, 'RM-SUGAR' => 4, 'RM-FAT' => 2, 'RM-YEAST' => 0.5, 'PK-WRAP' => 120, 'PK-CARTON' => 6]],
+            ['FG-CAKE', 'Plain cake, 80 packs', 80, 600, ['RM-FLOUR' => 10, 'RM-SUGAR' => 8, 'RM-FAT' => 5, 'RM-EGG' => 120, 'PK-WRAP' => 80, 'PK-CARTON' => 4]],
+        ] as [$sku, $name, $output, $extra, $lines]) {
+            $boms[$sku] = $this->api('POST', 'boms', [
+                'product_id' => $id[$sku], 'name' => $name, 'output_quantity' => $output, 'extra_cost' => $extra,
+                'lines' => collect($lines)->map(fn ($q, $m) => ['product_id' => $id[$m], 'quantity' => $q])->values()->all(),
+            ])['data']['id'];
+        }
+
+        $dealers = [];
+        foreach ([
+            ['Mirpur General Store', '+880 1711-300101', 'House 14, Road 6, Mirpur 10, Dhaka'],
+            ['New Market Traders', '+880 1811-300102', 'Shop 32, New Market, Dhaka'],
+            ['Savar Bakery Point', '+880 1911-300103', 'Bus Stand Road, Savar'],
+        ] as [$name, $phone, $address]) {
+            $dealers[] = $this->api('POST', 'customers', ['name' => $name, 'phone' => $phone, 'address' => $address, 'customer_group' => 'Dealer', 'payment_terms_days' => 15])['data']['id'];
+        }
+        $this->api('POST', 'price-lists', ['name' => 'Dealer prices', 'customer_group' => 'Dealer', 'discount_percent' => 5, 'items' => [
+            ['product_id' => $id['FG-BISCUIT'], 'price' => 40], ['product_id' => $id['FG-BISCUIT'], 'min_quantity' => 100, 'price' => 38],
+            ['product_id' => $id['FG-RUSK'], 'price' => 45], ['product_id' => $id['FG-RUSK'], 'min_quantity' => 100, 'price' => 43],
+        ]]);
+
+        $accounts = collect($this->api('GET', 'accounts?all=1')['data'])->keyBy('code');
+        $plan = fn (string $sku, int $packs, int $forDay, ?string $notes = null) => $this->try('POST', 'production', [
+            'bom_id' => $boms[$sku], 'warehouse_id' => $store, 'quantity' => $packs, 'planned_for' => $day($forDay), 'assigned_to' => $selim, 'notes' => $notes,
+        ])['data'] ?? null;
+
+        // In date order: [days ago, 'run', product, planned, made, extra flour used] or [days ago, 'sale', dealer, packs, paid?]
+        foreach ([
+            [20, 'run', 'FG-BISCUIT', 400, 396, 0.8],
+            [17, 'run', 'FG-RUSK', 240, 238, 0],
+            [15, 'sale', 0, ['FG-BISCUIT' => 120, 'FG-RUSK' => 60], true],
+            [13, 'run', 'FG-CAKE', 160, 158, 0.5],
+            [10, 'run', 'FG-BISCUIT', 600, 594, 1.5],
+            [8, 'sale', 1, ['FG-BISCUIT' => 300, 'FG-CAKE' => 60], true],
+            [6, 'run', 'FG-RUSK', 360, 355, 1],
+            [4, 'sale', 2, ['FG-BISCUIT' => 200, 'FG-RUSK' => 120], false],
+            [3, 'run', 'FG-BISCUIT', 400, 400, 0],
+            [1.2, 'run', 'FG-CAKE', 160, 157, 0.4],
+        ] as $row) {
+            if ($row[1] === 'sale') {
+                [$ago, , $dealer, $packs, $paid] = $row;
+                $at($ago);
+                $order = $this->try('POST', 'orders', ['customer_id' => $dealers[$dealer], 'complete' => true,
+                    'items' => collect($packs)->map(fn ($q, $sku) => ['product_id' => $id[$sku], 'quantity' => $q])->values()->all()]);
+                if ($order && $paid) {
+                    $at($ago - 1);
+                    $this->try('POST', "orders/{$order['data']['id']}/payments", ['amount' => $order['data']['balance_due'], 'method' => 'bank']);
+                }
+                continue;
+            }
+            [$ago, , $sku, $planned, $made, $waste] = $row;
+            $at($ago + 0.4);
+            $run = $plan($sku, $planned, -(int) floor($ago));
+            if (!$run) {
+                continue;
+            }
+            $at($ago + 0.3);
+            $this->try('POST', "production/{$run['id']}/start");
+            $at($ago);
+            $flour = collect($run['lines'])->firstWhere('product_id', $id['RM-FLOUR']);
+            $this->try('POST', "production/{$run['id']}/complete", [
+                'produced_quantity' => $made, 'lines' => [['id' => $flour['id'], 'used_quantity' => (float) $flour['quantity'] + $waste]],
+            ]);
+            // The wages and gas that the run's extra cost came from.
+            $this->expense($accounts['6900']['id'], $accounts['1000']['id'], (float) $run['extra_cost'], 'Factory floor', "Wages and gas, {$run['number']}");
+        }
+
+        // Now: one run in the oven, one ready for tomorrow, and one that is short of eggs until the supplier comes.
+        $at(0.15);
+        $run = $plan('FG-BISCUIT', 400, 0);
+        $at(0.1);
+        if ($run) {
+            $this->try('POST', "production/{$run['id']}/start");
+        }
+        $plan('FG-RUSK', 240, 1);
+        $plan('FG-CAKE', 400, 2, 'Wedding order from New Market Traders. Waiting for eggs.');
+        $eggs = $this->api('POST', 'suppliers', ['name' => 'Gazipur Poultry Farm', 'contact_person' => 'Nurul Huda', 'phone' => '+880 1711-300201', 'payment_terms_days' => 7])['data']['id'];
+        $po = $this->try('POST', 'purchase-orders', ['supplier_id' => $eggs, 'expected_date' => $day(1), 'items' => [['product_id' => $id['RM-EGG'], 'quantity' => 900, 'unit_cost' => 11]]]);
+        if ($po) {
+            $this->try('POST', "purchase-orders/{$po['data']['id']}/approve");
+        }
+
+        // A dealer's order on its way from the factory.
+        $order = $this->try('POST', 'orders', ['customer_id' => $dealers[0], 'complete' => true, 'items' => [
+            ['product_id' => $id['FG-CAKE'], 'quantity' => 40], ['product_id' => $id['FG-RUSK'], 'quantity' => 100],
+        ]]);
+        if ($order) {
+            $this->deliver(['order_id' => $order['data']['id'], 'area' => 'Mirpur', 'scheduled_for' => $day(0)], ['dispatched' => ['driver_id' => $driver, 'vehicle' => 'Pickup 1']]);
+        }
+
+        $this->headers['X-Business-ID'] = (string) $shop;
+        Carbon::setTestNow($resume);
+    }
+
+    /** Rahim Distribution, a wholesaler: prices per customer group and a delivery board with something at every stage. */
+    private function seedDistributor(string $tz): void
+    {
+        $resume = Carbon::now();
+        $shop = $this->headers['X-Business-ID'];
+        $at = fn (float $hoursAgo) => Carbon::setTestNow($this->realNow->copy()->subMinutes((int) round($hoursAgo * 60)));
+        $day = fn (int $offset) => $this->realNow->copy()->setTimezone($tz)->addDays($offset)->toDateString();
+
+        $at(24 * 12);
+        $this->headers['X-Business-ID'] = (string) $this->api('POST', 'businesses', [
+            'name' => 'Rahim Distribution', 'legal_name' => 'Rahim Distribution', 'business_types' => ['wholesale', 'b2b'],
+            'country' => 'BD', 'currency' => 'BDT', 'timezone' => $tz, 'phone' => '+880 1700-000066',
+        ])['data']['id'];
+        $this->hire('Rana Sarker', 'rana@rahimdistribution.test', 'store_keeper');
+        $jalal = $this->hire('Jalal Mia', 'jalal@rahimdistribution.test', 'delivery_driver');
+        $monir = $this->hire('Monir Khan', 'monir@rahimdistribution.test', 'delivery_driver');
+
+        $carton = $this->api('POST', 'units', ['name' => 'Carton', 'short_name' => 'ctn'])['data']['id'];
+        $cats = [];
+        foreach (['Food', 'Drinks', 'Home care'] as $c) {
+            $cats[$c] = $this->api('POST', 'categories', ['name' => $c])['data']['id'];
+        }
+        // [name, sku, category, cost, price, opening stock, reorder level]
+        $id = [];
+        foreach ([
+            ['Soybean Oil 1 L × 12', 'WS-OIL', 'Food', 1980, 2220, 160, 30],
+            ['Instant Noodles × 48', 'WS-NOODLE', 'Food', 760, 900, 240, 40],
+            ['Salt 1 kg × 25', 'WS-SALT', 'Food', 880, 980, 120, 25],
+            ['Mineral Water 500 ml × 24', 'WS-WATER', 'Drinks', 290, 360, 400, 80],
+            ['Mango Juice 250 ml × 24', 'WS-JUICE', 'Drinks', 520, 640, 180, 40],
+            ['Toilet Soap 100 g × 72', 'WS-SOAP', 'Home care', 2650, 3050, 70, 15],
+            ['Detergent 500 g × 24', 'WS-DETERGENT', 'Home care', 1450, 1700, 18, 20],
+        ] as [$name, $sku, $cat, $cost, $price, $stock, $reorder]) {
+            $id[$sku] = $this->api('POST', 'products', [
+                'name' => $name, 'sku' => $sku, 'category_id' => $cats[$cat], 'unit_id' => $carton,
+                'cost_price' => $cost, 'sell_price' => $price, 'reorder_level' => $reorder, 'opening_stock' => $stock,
+            ])['data']['id'];
+        }
+
+        // [name, phone, address, group, credit days]
+        $buyers = [];
+        foreach ([
+            ['Uttara Super Shop', '+880 1711-400101', 'Plot 7, Sector 4, Uttara, Dhaka', 'Dealer', 15],
+            ['Banani Mart', '+880 1811-400102', 'House 21, Road 11, Banani, Dhaka', 'Dealer', 15],
+            ['Tongi Wholesale Corner', '+880 1911-400103', 'Station Road, Tongi, Gazipur', 'Dealer', 30],
+            ['Molla Store', '+880 1611-400104', '45 Shewrapara, Mirpur, Dhaka', 'Retailer', 0],
+            ['Bhai Bhai Store', '+880 1511-400105', '12 Rampura Bazar, Dhaka', 'Retailer', 0],
+            ['Shapla Confectionery', '+880 1711-400106', '8 Farmgate, Dhaka', 'Retailer', 0],
+            ['Hotel Sea Pearl', '+880 1811-400107', '3 Motijheel, Dhaka', 'Hotel', 7],
+        ] as [$name, $phone, $address, $group, $days]) {
+            $buyers[$name] = $this->api('POST', 'customers', ['name' => $name, 'phone' => $phone, 'address' => $address, 'customer_group' => $group, 'payment_terms_days' => $days])['data']['id'];
+        }
+
+        $price = fn (string $sku, float $p, int $from = 1) => ['product_id' => $id[$sku], 'min_quantity' => $from, 'price' => $p];
+        $this->api('POST', 'price-lists', ['name' => 'Dealer prices', 'customer_group' => 'Dealer', 'discount_percent' => 5, 'notes' => 'Agreed each January.', 'items' => [
+            $price('WS-OIL', 2130), $price('WS-OIL', 2090, 10), $price('WS-OIL', 2060, 25),
+            $price('WS-NOODLE', 840), $price('WS-NOODLE', 815, 20),
+            $price('WS-WATER', 335), $price('WS-WATER', 318, 50),
+        ]]);
+        $this->api('POST', 'price-lists', ['name' => 'Corner shop prices', 'customer_group' => 'Retailer', 'discount_percent' => 2, 'items' => [
+            $price('WS-NOODLE', 875), $price('WS-NOODLE', 860, 5), $price('WS-JUICE', 620),
+        ]]);
+        $this->api('POST', 'price-lists', ['name' => 'Ramadan offer', 'customer_group' => 'Hotel', 'discount_percent' => 8, 'active' => false, 'notes' => 'Switch on for Ramadan.']);
+
+        // [hours ago, customer, area, cartons, paid up front, how far it got, driver, vehicle]
+        foreach ([
+            [220, 'Uttara Super Shop', 'Uttara', ['WS-OIL' => 12, 'WS-WATER' => 50], true, 'delivered', $jalal, 'Van 1'],
+            [170, 'Molla Store', 'Mirpur', ['WS-NOODLE' => 5, 'WS-JUICE' => 4], false, 'delivered', $monir, 'Van 2'],
+            [122, 'Tongi Wholesale Corner', 'Tongi', ['WS-OIL' => 25, 'WS-SALT' => 10], true, 'delivered', $jalal, 'Van 1'],
+            [98, 'Hotel Sea Pearl', 'Motijheel', ['WS-WATER' => 30, 'WS-SOAP' => 2], true, 'delivered', $monir, 'Van 2'],
+            [50, 'Banani Mart', 'Banani', ['WS-NOODLE' => 24, 'WS-JUICE' => 15], false, 'delivered', $jalal, 'Van 1'],
+            [27, 'Shapla Confectionery', 'Farmgate', ['WS-JUICE' => 6, 'WS-WATER' => 10], false, 'failed', $monir, 'Van 2'],
+            [7, 'Bhai Bhai Store', 'Rampura', ['WS-NOODLE' => 6, 'WS-DETERGENT' => 1], false, 'delivered', $monir, 'Van 2'],
+            [6, 'Uttara Super Shop', 'Uttara', ['WS-SOAP' => 3, 'WS-OIL' => 10], true, 'delivered', $jalal, 'Van 1'],
+            [4, 'Banani Mart', 'Banani', ['WS-OIL' => 15, 'WS-SALT' => 6], false, 'dispatched', $jalal, 'Van 1'],
+            [3.5, 'Molla Store', 'Mirpur', ['WS-WATER' => 12, 'WS-NOODLE' => 3], false, 'dispatched', $monir, 'Van 2'],
+            [2.5, 'Tongi Wholesale Corner', 'Tongi', ['WS-WATER' => 60, 'WS-JUICE' => 20], true, 'packed', $jalal, null],
+            [1.5, 'Hotel Sea Pearl', 'Motijheel', ['WS-WATER' => 20], false, 'packed', null, null],
+            [0.8, 'Bhai Bhai Store', 'Rampura', ['WS-SALT' => 2, 'WS-JUICE' => 3], false, 'pending', null, null],
+            [0.3, 'Uttara Super Shop', 'Uttara', ['WS-NOODLE' => 30, 'WS-DETERGENT' => 4], false, 'pending', null, null],
+        ] as [$ago, $buyer, $area, $cartons, $paid, $stage, $who, $vehicle]) {
+            $at($ago);
+            $order = $this->try('POST', 'orders', ['customer_id' => $buyers[$buyer], 'complete' => true,
+                'items' => collect($cartons)->map(fn ($q, $sku) => ['product_id' => $id[$sku], 'quantity' => $q])->values()->all()])['data'] ?? null;
+            if (!$order) {
+                continue;
+            }
+            if ($paid) {
+                $this->try('POST', "orders/{$order['id']}/payments", ['amount' => $order['balance_due'], 'method' => 'bank']);
+            }
+            $steps = ['packed' => []];
+            if ($stage === 'pending') {
+                $steps = [];
+            } elseif ($stage !== 'packed') {
+                $steps['dispatched'] = ['driver_id' => $who, 'vehicle' => $vehicle];
+                if ($stage === 'delivered') {
+                    $steps['delivered'] = ['collected_amount' => $paid ? 0 : $order['balance_due'], 'method' => 'cash', 'received_by' => 'Store manager'];
+                } elseif ($stage === 'failed') {
+                    $steps['failed'] = ['failure_reason' => 'Shop was closed; the owner asked for tomorrow morning.'];
+                }
+            }
+            $this->deliver([
+                'order_id' => $order['id'], 'area' => $area, 'driver_id' => $who,
+                'scheduled_for' => Carbon::now($tz)->toDateString(),
+            ], $steps);
+        }
+
+        // Not every run has an order behind it.
+        $at(0.2);
+        $this->deliver(['customer_id' => $buyers['Shapla Confectionery'], 'area' => 'Farmgate', 'scheduled_for' => $day(1), 'notes' => 'Display rack and sample packs.'], []);
+
+        $this->headers['X-Business-ID'] = (string) $shop;
+        Carbon::setTestNow($resume);
+    }
+
+    /** Create a delivery and move it along, half an hour a step. $steps: [status => extra data] */
+    private function deliver(array $data, array $steps): void
+    {
+        $id = $this->try('POST', 'deliveries', $data)['data']['id'] ?? null;
+        if (!$id) {
+            return;
+        }
+        foreach ($steps as $status => $extra) {
+            Carbon::setTestNow(Carbon::now()->addMinutes(30)->min($this->realNow));
+            $this->try('POST', "deliveries/{$id}/status", ['status' => $status] + $extra);
+        }
+    }
+
+    /** Add someone to the current business under a system role (random password: they only fill the screens). */
+    private function hire(string $name, string $email, string $slug): ?int
+    {
+        $role = collect($this->api('GET', 'roles?per_page=100')['data'])->firstWhere('slug', $slug)['id'] ?? null;
+        $this->try('POST', 'users', ['name' => $name, 'email' => $email, 'password' => bin2hex(random_bytes(12)), 'role_id' => $role]);
+        return User::where('email', $email)->value('id');
     }
 
     private function seedSupport(string $tz, array $trade, array $shoppers): void

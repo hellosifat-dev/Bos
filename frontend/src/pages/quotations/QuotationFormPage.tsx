@@ -6,6 +6,8 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { crmApi, type QuoteInput } from '@/api/crm'
 import type { Customer } from '@/api/sales'
+import { listPrice } from '@/api/wholesale'
+import { PricesNotice, useCustomerPrices } from '@/components/sales/CustomerPrices'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -58,11 +60,15 @@ export function QuotationFormPage() {
   }, [existing])
 
   // A close estimate; the server works out the exact figures the same way the order will.
+  // Lines left blank get the customer's price list on the server; show the same price here.
+  const customerPrices = useCustomerPrices(customer)
+  const activePrices = customerPrices.prices
+
   const totals = useMemo(() => {
     let net = 0, tax = 0
     for (const l of lines) {
       if (!l.product) continue
-      const price = l.unit_price === '' ? Number(l.product.sell_price) : Number(l.unit_price)
+      const price = l.unit_price === '' ? listPrice(activePrices, Number(l.product.id), Number(l.product.sell_price), Number(l.quantity) || 0).price : Number(l.unit_price)
       const lineNet = Math.max(Number(l.quantity) * price - (Number(l.discount) || 0), 0)
       net += lineNet
       tax += lineNet * Number(l.product.tax_rate ?? 0) / 100
@@ -70,7 +76,7 @@ export function QuotationFormPage() {
     const d = Math.min(Number(discount) || 0, net)
     const taxAfter = net > 0 ? tax * (net - d) / net : 0
     return { net, discount: d, tax: taxAfter, total: net - d + taxAfter }
-  }, [lines, discount])
+  }, [lines, discount, activePrices])
 
   const save = useMutation({
     mutationFn: () => {
@@ -135,7 +141,8 @@ export function QuotationFormPage() {
             </thead>
             <tbody className="align-top">
               {lines.map((l, i) => {
-                const price = l.unit_price === '' ? Number(l.product?.sell_price ?? 0) : Number(l.unit_price)
+                const base = l.product ? listPrice(activePrices, Number(l.product.id), Number(l.product.sell_price), Number(l.quantity) || 0).price : 0
+                const price = l.unit_price === '' ? base : Number(l.unit_price)
                 return (
                   <tr key={l.key}>
                     <td className="py-1 pr-2">
@@ -144,7 +151,7 @@ export function QuotationFormPage() {
                         getLabel={(p) => (p.sku ? `${p.name} (${p.sku})` : p.name)} getDescription={(p) => `Price ${money(p.sell_price)}`} />
                     </td>
                     <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Quantity, line ${i + 1}`} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} /></td>
-                    <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Unit price, line ${i + 1}`} placeholder={l.product?.sell_price ?? ''} value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} /></td>
+                    <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Unit price, line ${i + 1}`} placeholder={l.product ? String(base) : ''} value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} /></td>
                     <td className="py-1 pr-2"><Input type="number" min="0" step="any" aria-label={`Discount, line ${i + 1}`} value={l.discount} onChange={(e) => setLine(l.key, { discount: e.target.value })} /></td>
                     <td className="py-3 pr-2 text-right">{l.product ? money(Math.max(Number(l.quantity) * price - (Number(l.discount) || 0), 0)) : '—'}</td>
                     <td className="py-1"><Button variant="ghost" size="sm" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 className="h-4 w-4 text-red-500" /></Button></td>
@@ -170,9 +177,10 @@ export function QuotationFormPage() {
         </CardBody>
       </Card>
 
+      <PricesNotice failed={customerPrices.failed} onRetry={customerPrices.retry} />
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
-        <Button loading={save.isPending} onClick={submit}>{id ? 'Save changes' : 'Save quotation'}</Button>
+        <Button disabled={!customerPrices.ready} loading={save.isPending || customerPrices.loading} onClick={submit}>{id ? 'Save changes' : 'Save quotation'}</Button>
       </div>
     </div>
   )

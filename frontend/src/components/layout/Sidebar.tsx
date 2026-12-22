@@ -71,6 +71,13 @@ export const navItems: NavItem[] = [
     ],
   },
   { label: 'Appointments', icon: CalendarClock, href: '/app/appointments', module: 'appointments' },
+  {
+    label: 'Wholesale', icon: Truck, children: [
+      { label: 'Deliveries', icon: Truck, href: '/app/deliveries', module: 'delivery' },
+      { label: 'Price lists', icon: Tags, href: '/app/price-lists', module: 'price_lists' },
+    ],
+  },
+  { label: 'Production', icon: Factory, href: '/app/production', module: 'manufacturing' },
   { label: 'Support desk', icon: LifeBuoy, href: '/app/support', module: 'support' },
   {
     label: 'Products', icon: Package, children: [

@@ -45,6 +45,9 @@ class SalesService
                 'created_by'   => auth()->id(),
             ]);
 
+            // The customer's list prices come first, so coupons and points are measured against what is really charged.
+            $data['items'] = app(WholesaleService::class)->applyPrices($order->customer_id, $data['items']);
+
             // Coupon and loyalty points become part of the order-level discount.
             $manual = (float) ($data['discount'] ?? 0);
             $extra  = ['coupon_discount' => 0, 'loyalty_discount' => 0];
@@ -132,6 +135,9 @@ class SalesService
         if (!$items) {
             throw ValidationException::withMessages(['items' => ['Add at least one item.']]);
         }
+
+        // Lines without their own price get the customer's price list (wholesale).
+        $items = app(WholesaleService::class)->applyPrices($order->customer_id, $items);
 
         // First pass: price each line before tax.
         $prepared = [];

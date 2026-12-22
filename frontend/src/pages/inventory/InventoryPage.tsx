@@ -45,7 +45,9 @@ const transferFields: Field[] = [
 const typeVariant: Record<string, 'success' | 'danger' | 'info' | 'warning' | 'default'> = {
   opening: 'info', adjustment: 'warning', transfer_in: 'success', transfer_out: 'danger',
   sale: 'danger', sale_return: 'success', purchase: 'success',
+  production_in: 'success', production_out: 'danger',
 }
+const typeLabel: Record<string, string> = { production_in: 'made', production_out: 'used in production' }
 
 function StockAction({ title, endpoint, fields, open, onClose }: {
   title: string; endpoint: string; fields: Field[]; open: boolean; onClose: () => void
@@ -124,7 +126,7 @@ export function InventoryPage() {
     { key: 'created_at', header: 'When', cell: (m) => formatDateTime(m.created_at) },
     { key: 'product', header: 'Product', cell: (m) => m.product?.name ?? '—' },
     { key: 'warehouse', header: 'Warehouse', cell: (m) => m.warehouse?.name ?? '—' },
-    { key: 'type', header: 'Type', cell: (m) => <Badge variant={typeVariant[m.type] ?? 'default'}>{m.type.replace('_', ' ')}</Badge> },
+    { key: 'type', header: 'Type', cell: (m) => <Badge variant={typeVariant[m.type] ?? 'default'}>{typeLabel[m.type] ?? m.type.replace('_', ' ')}</Badge> },
     { key: 'quantity', header: 'Change', align: 'right', cell: (m) => {
       const q = Number(m.quantity)
       return <span className={q < 0 ? 'text-red-600' : 'text-green-600'}>{q > 0 ? '+' : ''}{q}</span>

@@ -54,6 +54,7 @@ class RoleSeeder extends Seeder
                     'reports.view', 'reports.export',
                     'expenses.view', 'expenses.create', 'expenses.approve',
                     'tables.*', 'kitchen.*', 'appointments.*',
+                    'delivery.*', 'price_lists.view', 'manufacturing.view',
                 ],
             ],
             [
@@ -71,6 +72,7 @@ class RoleSeeder extends Seeder
                     'payments.view', 'payments.create',
                     'reports.view', 'reports.export',
                     'crm.*', 'quotations.*', 'commission.view', 'marketing.view', 'loyalty.view',
+                    'price_lists.*', 'delivery.view', 'delivery.create',
                 ],
             ],
             [
@@ -85,6 +87,7 @@ class RoleSeeder extends Seeder
                     'sales.view', 'sales.create',
                     'customers.view', 'customers.create',
                     'payments.view', 'payments.create',
+                    'price_lists.view', 'delivery.view', 'delivery.create',
                 ],
             ],
             [
@@ -115,6 +118,7 @@ class RoleSeeder extends Seeder
                     'suppliers.view', 'suppliers.create', 'suppliers.edit',
                     'purchasing.view', 'purchasing.create', 'purchasing.edit', 'purchasing.receive', 'purchasing.export',
                     'reports.view', 'reports.export',
+                    'manufacturing.view', 'delivery.view',
                 ],
             ],
             [
@@ -166,7 +170,7 @@ class RoleSeeder extends Seeder
                 'description' => 'Runs the warehouse: receives goods, counts and moves stock.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['inventory.*', 'warehouses.view', 'warehouses.manage', 'products.view', 'categories.view', 'suppliers.view', 'purchasing.view', 'purchasing.receive', 'reports.view'],
+                'permissions' => ['inventory.*', 'warehouses.view', 'warehouses.manage', 'products.view', 'categories.view', 'suppliers.view', 'purchasing.view', 'purchasing.receive', 'reports.view', 'delivery.view', 'delivery.create', 'delivery.edit', 'delivery.manage', 'manufacturing.view'],
             ],
             [
                 'name'        => 'Marketing Manager',
@@ -222,7 +226,15 @@ class RoleSeeder extends Seeder
                 'description' => 'Plans production: materials, bills of materials and production runs.',
                 'scope'       => 'business',
                 'is_system'   => true,
-                'permissions' => ['products.view', 'products.create', 'products.edit', 'inventory.view', 'inventory.adjust', 'inventory.transfer', 'warehouses.view', 'purchasing.view', 'reports.view'],
+                'permissions' => ['manufacturing.*', 'products.view', 'products.create', 'products.edit', 'categories.view', 'inventory.view', 'inventory.adjust', 'inventory.transfer', 'warehouses.view', 'suppliers.view', 'purchasing.view', 'purchasing.create', 'reports.view', 'reports.export'],
+            ],
+            [
+                'name'        => 'Delivery Driver',
+                'slug'        => 'delivery_driver',
+                'description' => 'Takes goods to customers, marks them delivered and hands in the cash collected.',
+                'scope'       => 'business',
+                'is_system'   => true,
+                'permissions' => ['delivery.view', 'delivery.edit', 'customers.view', 'orders.view'],
             ],
             [
                 'name'        => 'Kitchen Staff',
