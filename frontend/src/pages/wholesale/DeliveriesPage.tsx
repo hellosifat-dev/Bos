@@ -34,7 +34,7 @@ export function DeliveriesPage() {
   const [action, setAction] = useState<Action | null>(null)
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['deliveries', 'board'],
-    queryFn: () => deliveryApi.list({ open: 1, per_page: 100 }),
+    queryFn: deliveryApi.open,
     refetchInterval: 30_000,
   })
   const done = useQuery({

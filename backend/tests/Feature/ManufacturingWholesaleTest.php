@@ -172,6 +172,13 @@ class ManufacturingWholesaleTest extends TestCase
         $quote = $this->postJson('/api/v1/quotations', ['customer_id' => $dealer, 'items' => [['product_id' => $oil, 'quantity' => 3]]], $h)->assertCreated();
         $this->assertSame('90.00', $quote->json('data.items.0.unit_price'));
 
+        // A coupon is measured against the list price: 10% of 90, not of 100, and its minimum spend too.
+        $this->postJson('/api/v1/coupons', ['code' => 'TEN', 'type' => 'percent', 'value' => 10], $h)->assertCreated();
+        $this->postJson('/api/v1/coupons', ['code' => 'MIN95', 'type' => 'percent', 'value' => 10, 'min_order' => 95], $h)->assertCreated();
+        $line = ['customer_id' => $dealer, 'items' => [['product_id' => $oil, 'quantity' => 1]]];
+        $this->assertEquals(81, $this->postJson('/api/v1/orders', $line + ['coupon_code' => 'TEN'], $h)->assertCreated()->json('data.total'));
+        $this->postJson('/api/v1/orders', $line + ['coupon_code' => 'MIN95'], $h)->assertStatus(422);
+
         // The store keeper sends it out; cash is collected at the door.
         $orderId = $order->json('data.id');
         $delivery = $this->postJson('/api/v1/deliveries', ['order_id' => $orderId, 'area' => 'Mirpur'], $keeper)->assertCreated()

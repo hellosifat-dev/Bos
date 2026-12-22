@@ -129,6 +129,15 @@ export interface StatusInput {
 export const deliveryApi = {
   list: (params?: Record<string, unknown>) =>
     apiClient.get('/deliveries', { params }).then((r) => r.data as Paged<Delivery> & { summary: DeliverySummary }),
+  /** Every open delivery: the API gives 100 at a time, and the board must not hide the oldest ones. */
+  open: async () => {
+    const first = await deliveryApi.list({ open: 1, per_page: 100 })
+    for (let page = 2; page <= first.meta.last_page; page++) {
+      const seen = new Set(first.data.map((d) => d.id))
+      first.data.push(...(await deliveryApi.list({ open: 1, per_page: 100, page })).data.filter((d) => !seen.has(d.id)))
+    }
+    return first
+  },
   create: (input: DeliveryInput) => apiClient.post('/deliveries', input).then((r) => r.data.data as Delivery),
   update: (id: number, input: DeliveryInput) => apiClient.put(`/deliveries/${id}`, input).then((r) => r.data.data as Delivery),
   status: (id: number, input: StatusInput) => apiClient.post(`/deliveries/${id}/status`, input).then((r) => r.data as { message: string; data: Delivery }),
