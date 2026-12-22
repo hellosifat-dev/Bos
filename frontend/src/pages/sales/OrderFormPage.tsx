@@ -5,7 +5,8 @@ import toast from 'react-hot-toast'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { ordersApi, type Customer, type Order, type OrderInput } from '@/api/sales'
-import { listPrice, priceListApi } from '@/api/wholesale'
+import { listPrice } from '@/api/wholesale'
+import { PricesNotice, useCustomerPrices } from '@/components/sales/CustomerPrices'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -67,11 +68,8 @@ export function OrderFormPage() {
   }, [existing])
 
   // Lines left blank get the customer's price list on the server; show the same price here.
-  const { data: prices } = useQuery({
-    queryKey: ['customer-prices', customer?.id], enabled: !!customer, retry: false,
-    queryFn: () => priceListApi.forCustomer(customer!.id),
-  })
-  const activePrices = customer ? prices : null
+  const customerPrices = useCustomerPrices(customer)
+  const activePrices = customerPrices.prices
   const basePrice = (p: { id: number | string; sell_price: string | number }, q: string) => listPrice(activePrices, Number(p.id), Number(p.sell_price), Number(q) || 0)
 
   const totals = useMemo(() => {
@@ -236,9 +234,10 @@ export function OrderFormPage() {
             <div className="flex justify-between"><span className="text-gray-500">Discount</span><span>-{money(totals.disc)}</span></div>
             <div className="flex justify-between"><span className="text-gray-500">Tax</span><span>{money(totals.tax)}</span></div>
             <div className="flex justify-between border-t pt-2 text-base font-semibold"><span>Total</span><span>{money(totals.total)}</span></div>
+            <PricesNotice failed={customerPrices.failed} onRetry={customerPrices.retry} />
             <div className="flex justify-end gap-2 pt-4">
-              <Button variant="secondary" disabled={busy} loading={busy && save.variables === false} onClick={() => submit(false)}>Save draft</Button>
-              <Button disabled={busy} loading={busy && save.variables === true} onClick={() => submit(true)}>Save &amp; complete</Button>
+              <Button variant="secondary" disabled={busy || !customerPrices.ready} loading={busy && save.variables === false} onClick={() => submit(false)}>Save draft</Button>
+              <Button disabled={busy || !customerPrices.ready} loading={busy && save.variables === true} onClick={() => submit(true)}>Save &amp; complete</Button>
             </div>
           </CardBody>
         </Card>

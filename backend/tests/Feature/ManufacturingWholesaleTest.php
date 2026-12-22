@@ -104,6 +104,7 @@ class ManufacturingWholesaleTest extends TestCase
         $this->assertEquals(round(1085 / 38, 4), (float) $done->json('data.unit_cost'));
         $this->postJson("/api/v1/production/{$run['id']}/complete", [], $planner)->assertStatus(422);
         $this->postJson("/api/v1/production/{$run['id']}/cancel", [], $planner)->assertStatus(422);
+        $this->putJson("/api/v1/production/{$run['id']}", ['extra_cost' => 1], $planner)->assertStatus(422);
         // A cancel that read the run before it was finished must not overwrite it.
         $stale = \App\Models\ProductionOrder::withoutGlobalScopes()->find($run['id'])->forceFill(['status' => 'in_progress'])->syncOriginal();
         try {
@@ -208,6 +209,17 @@ class ManufacturingWholesaleTest extends TestCase
         $this->assertSame('paid', $this->getJson("/api/v1/orders/{$orderId}", $h)->json('data.payment_status'));
         $this->assertEquals(1085, $this->getJson('/api/v1/deliveries', $keeper)->json('summary.cash_today'));
         $this->putJson("/api/v1/deliveries/{$d1}", ['address' => 'Elsewhere'], $keeper)->assertStatus(422);
+
+        // A failed delivery cannot be retried once the order has a new one.
+        $again = $small->json('data.id');
+        $first = $this->postJson('/api/v1/deliveries', ['order_id' => $again, 'driver_id' => $driverId], $h)->assertCreated()->json('data.id');
+        $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'dispatched'], $h)->assertOk();
+        $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'failed', 'failure_reason' => 'Nobody home'], $h)->assertOk();
+        $second = $this->postJson('/api/v1/deliveries', ['order_id' => $again], $h)->assertCreated()->json('data.id');
+        $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'pending'], $h)->assertStatus(422);
+        $this->postJson("/api/v1/deliveries/{$second}/status", ['status' => 'cancelled'], $h)->assertOk();
+        $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'pending'], $h)->assertOk();
+        $this->postJson("/api/v1/deliveries/{$first}/status", ['status' => 'cancelled'], $h)->assertOk();
 
         // Cash needs an order to go against. Sales staff can book a delivery that someone else drives.
         $this->postJson('/api/v1/deliveries', ['customer_id' => $dealer, 'cod_amount' => 100], $h)->assertStatus(422)->assertJsonValidationErrors('cod_amount');

@@ -9,7 +9,9 @@ use App\Services\ManufacturingService;
 use App\Support\BusinessScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Production runs: plan, start, finish (stock out and in) or cancel. */
 class ProductionController extends Controller
@@ -82,17 +84,22 @@ class ProductionController extends Controller
 
     public function update(Request $request, string $id): JsonResponse
     {
-        $order = ProductionOrder::findOrFail($id);
-        if (!in_array($order->status, ['draft', 'in_progress'], true)) {
-            return response()->json(['success' => false, 'message' => 'This run is closed.'], 422);
-        }
+        ProductionOrder::findOrFail($id);
         $data = $request->validate([
             'planned_for' => 'nullable|date',
             'assigned_to' => ['nullable', BusinessScope::member()],
             'extra_cost'  => 'sometimes|numeric|min:0|max:99999999',
             'notes'       => 'nullable|string|max:2000',
         ]);
-        $order->update($data);
+        // Checked under the lock complete() takes, so the cost of a run that just closed cannot change.
+        $order = DB::transaction(function () use ($id, $data) {
+            $order = ProductionOrder::lockForUpdate()->findOrFail($id);
+            if (!in_array($order->status, ['draft', 'in_progress'], true)) {
+                throw ValidationException::withMessages(['status' => ['This run is closed.']]);
+            }
+            $order->update($data);
+            return $order;
+        });
         return response()->json(['success' => true, 'message' => 'Saved.', 'data' => $order->load(self::WITH)]);
     }
 

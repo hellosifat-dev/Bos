@@ -112,6 +112,8 @@ class WholesaleService
     public function createDelivery(Business $business, array $data): Delivery
     {
         return DB::transaction(function () use ($business, $data) {
+            // Numbering and the one-active-delivery-per-order rule both need this lock.
+            Business::whereKey($business->id)->lockForUpdate()->first();
             $order = !empty($data['order_id']) ? Order::with('customer')->findOrFail($data['order_id']) : null;
             if ($order && Delivery::where('order_id', $order->id)->whereNotIn('status', ['failed', 'cancelled'])->exists()) {
                 throw ValidationException::withMessages(['order_id' => ["Order {$order->number} already has a delivery."]]);
@@ -125,7 +127,6 @@ class WholesaleService
                 throw ValidationException::withMessages(['address' => ['Enter the delivery address.']]);
             }
 
-            Business::whereKey($business->id)->lockForUpdate()->first();
             $sequence = (int) Delivery::withoutGlobalScopes()->where('business_id', $business->id)->max('sequence') + 1;
 
             $delivery = Delivery::create([
@@ -159,6 +160,7 @@ class WholesaleService
     public function advance(Business $business, Delivery $delivery, string $to, array $data = []): Delivery
     {
         return DB::transaction(function () use ($business, $delivery, $to, $data) {
+            Business::whereKey($business->id)->lockForUpdate()->first();
             $delivery = Delivery::with('order')->lockForUpdate()->findOrFail($delivery->id);
             $allowed = [
                 'pending'    => ['packed', 'dispatched', 'cancelled'],
@@ -204,6 +206,10 @@ class WholesaleService
                     $changes['failure_reason'] = $data['failure_reason'];
                     break;
                 case 'pending':
+                    if ($delivery->status === 'failed' && $delivery->order_id
+                        && Delivery::where('order_id', $delivery->order_id)->whereKeyNot($delivery->id)->whereNotIn('status', ['failed', 'cancelled'])->exists()) {
+                        throw ValidationException::withMessages(['status' => ["Order {$delivery->order->number} already has another delivery. Cancel this one."]]);
+                    }
                     $changes += ['packed_at' => null, 'dispatched_at' => null];
                     if (!empty($data['scheduled_for'])) {
                         $changes['scheduled_for'] = $data['scheduled_for'];

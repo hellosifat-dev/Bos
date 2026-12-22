@@ -6,7 +6,8 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { crmApi, type QuoteInput } from '@/api/crm'
 import type { Customer } from '@/api/sales'
-import { listPrice, priceListApi } from '@/api/wholesale'
+import { listPrice } from '@/api/wholesale'
+import { PricesNotice, useCustomerPrices } from '@/components/sales/CustomerPrices'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -60,11 +61,8 @@ export function QuotationFormPage() {
 
   // A close estimate; the server works out the exact figures the same way the order will.
   // Lines left blank get the customer's price list on the server; show the same price here.
-  const { data: prices } = useQuery({
-    queryKey: ['customer-prices', customer?.id], enabled: !!customer, retry: false,
-    queryFn: () => priceListApi.forCustomer(customer!.id),
-  })
-  const activePrices = customer ? prices : null
+  const customerPrices = useCustomerPrices(customer)
+  const activePrices = customerPrices.prices
 
   const totals = useMemo(() => {
     let net = 0, tax = 0
@@ -179,9 +177,10 @@ export function QuotationFormPage() {
         </CardBody>
       </Card>
 
+      <PricesNotice failed={customerPrices.failed} onRetry={customerPrices.retry} />
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
-        <Button loading={save.isPending} onClick={submit}>{id ? 'Save changes' : 'Save quotation'}</Button>
+        <Button disabled={!customerPrices.ready} loading={save.isPending || customerPrices.loading} onClick={submit}>{id ? 'Save changes' : 'Save quotation'}</Button>
       </div>
     </div>
   )

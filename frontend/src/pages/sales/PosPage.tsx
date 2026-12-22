@@ -4,7 +4,8 @@ import toast from 'react-hot-toast'
 import { Minus, Plus, Printer, Search, Trash2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { ordersApi, paymentMethods, posApi, type Customer, type Order, type PosProduct } from '@/api/sales'
-import { listPrice, priceListApi } from '@/api/wholesale'
+import { listPrice } from '@/api/wholesale'
+import { PricesNotice, useCustomerPrices } from '@/components/sales/CustomerPrices'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Modal } from '@/components/ui/Modal'
@@ -66,13 +67,8 @@ export function PosPage() {
     }))
 
   // A customer in a price-list group pays the list price; the till shows it before charging.
-  const { data: prices } = useQuery({
-    queryKey: ['customer-prices', customer?.id],
-    queryFn: () => priceListApi.forCustomer(customer!.id),
-    enabled: !!customer,
-    retry: false,
-  })
-  const activePrices = customer ? prices : null
+  const customerPrices = useCustomerPrices(customer)
+  const activePrices = customerPrices.prices
   const unitOf = (l: CartLine) => listPrice(activePrices, l.product.id, Number(l.product.sell_price), l.quantity)
 
   const totals = useMemo(() => {
@@ -127,7 +123,7 @@ export function PosPage() {
   })
 
   const charge = () => {
-    if (submitting.current || checkout.isPending || !cart.length) return
+    if (submitting.current || checkout.isPending || !cart.length || !customerPrices.ready) return
     submitting.current = true
     checkout.mutate()
   }
@@ -225,7 +221,8 @@ export function PosPage() {
           {method === 'cash' && Number(tendered) > 0 && Number(tendered) < totals.total && (
             <p className="text-right text-amber-600">Partial payment — {money(totals.total - Number(tendered))} will be due.</p>
           )}
-          <Button className="w-full" size="lg" disabled={!cart.length || checkout.isPending} loading={checkout.isPending} onClick={charge}>
+          <PricesNotice failed={customerPrices.failed} onRetry={customerPrices.retry} />
+          <Button className="w-full" size="lg" disabled={!cart.length || checkout.isPending || !customerPrices.ready} loading={checkout.isPending || customerPrices.loading} onClick={charge}>
             Charge {money(totals.total)}
           </Button>
         </div>
